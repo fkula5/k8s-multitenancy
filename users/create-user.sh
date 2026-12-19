@@ -3,8 +3,8 @@
 # (CertificateSigningRequest API) i osobny kubeconfig dla niego.
 #
 # Użycie: users/create-user.sh <użytkownik> <grupa> [namespace]
-#   users/create-user.sh alice team-a-devs team-a
-#   users/create-user.sh carol platform-admins
+#   users/create-user.sh anna team-a-devs team-a
+#   users/create-user.sh magdalena platform-admins
 #
 # Grupa trafia do pola O certyfikatu i to na niej opiera się RBAC.
 set -euo pipefail

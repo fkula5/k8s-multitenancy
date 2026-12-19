@@ -1,0 +1,43 @@
+# Klaster kind: control-plane + 2 węzły robocze, Calico zamiast kindnet.
+# Węzeł worker2 jest dedykowany dla team-b (etykieta tu, taint w setup-kind.sh).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+networking:
+  disableDefaultCNI: true        # kindnet nie egzekwuje NetworkPolicy
+  podSubnet: 192.168.0.0/16      # domyślny zakres Calico
+nodes:
+  - role: control-plane
+    # Audit log API servera: kto, co, kiedy, w tym odmowy RBAC.
+    kubeadmConfigPatches:
+      - |
+        kind: ClusterConfiguration
+        apiServer:
+          extraArgs:
+            audit-policy-file: /etc/kubernetes/policies/audit-policy.yaml
+            audit-log-path: /var/log/kubernetes/audit.log
+            audit-log-maxage: "7"
+            audit-log-maxbackup: "3"
+            audit-log-maxsize: "50"
+          extraVolumes:
+            - name: audit-policy
+              hostPath: /etc/kubernetes/policies
+              mountPath: /etc/kubernetes/policies
+              readOnly: true
+              pathType: DirectoryOrCreate
+            - name: audit-logs
+              hostPath: /var/log/kubernetes
+              mountPath: /var/log/kubernetes
+              readOnly: false
+              pathType: DirectoryOrCreate
+    extraMounts:
+      - hostPath: ./cluster/audit-policy.yaml
+        containerPath: /etc/kubernetes/policies/audit-policy.yaml
+        readOnly: true
+  - role: worker
+  - role: worker
+    kubeadmConfigPatches:
+      - |
+        kind: JoinConfiguration
+        nodeRegistration:
+          kubeletExtraArgs:
+            node-labels: "dedicated=team-b"

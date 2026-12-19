@@ -3,18 +3,18 @@ export KUBECONFIG ?= $(CURDIR)/kubeconfig
 .PHONY: help cluster kyverno naive secure test-before test-after users audit destroy
 
 help:
-	@echo "make cluster      - k3s na 3 maszynach Multipass (serwer + 2 agenty)"
+	@echo "make cluster      - kind + Calico: control-plane + 2 węzły robocze"
 	@echo "make kyverno      - instalacja silnika Kyverno (Helm)"
 	@echo "make naive        - scenariusz 'przed': namespace'y + rola edit"
 	@echo "make test-before  - testy izolacji na scenariuszu naiwnym"
 	@echo "make secure       - zabezpieczenia: RBAC, quoty, NetworkPolicy, PSA, Kyverno"
 	@echo "make test-after   - testy izolacji po zabezpieczeniach"
-	@echo "make users        - certyfikaty i kubeconfigi dla alice, bob, carol"
+	@echo "make users        - certyfikaty i kubeconfigi dla anna, bartek, magdalena"
 	@echo "make audit        - ostatnie wpisy audit logu z odmowami"
-	@echo "make destroy      - usunięcie maszyn wirtualnych"
+	@echo "make destroy      - usunięcie klastra kind"
 
 cluster:
-	cluster/setup-k3s.sh
+	cluster/setup-kind.sh
 
 kyverno:
 	cluster/install-kyverno.sh
@@ -36,12 +36,12 @@ test-after:
 	tests/test-isolation.sh po
 
 users:
-	users/create-user.sh alice team-a-devs team-a
-	users/create-user.sh bob team-b-devs team-b
-	users/create-user.sh carol platform-admins
+	users/create-user.sh anna team-a-devs team-a
+	users/create-user.sh bartek team-b-devs team-b
+	users/create-user.sh magdalena platform-admins
 
 audit:
-	multipass exec k3s-server -- sudo grep '"code":403' /var/log/k3s-audit.log | tail -n 20
+	docker exec multitenancy-control-plane grep '"code":403' /var/log/kubernetes/audit.log | tail -n 20
 
 destroy:
-	cluster/destroy-k3s.sh
+	cluster/destroy-kind.sh

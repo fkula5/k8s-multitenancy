@@ -1,18 +1,18 @@
 # Kubernetes jako platforma dla wielu zespołów
 
-Klaster k3s, w którym zespoły `team-a` i `team-b` są od siebie odizolowane przez RBAC, ResourceQuota/LimitRange, NetworkPolicy, Pod Security Admission i polityki Kyverno. Skrypt testowy pokazuje izolację w dwóch wersjach: w naiwnej konfiguracji („przed") i po zabezpieczeniach („po").
+Klaster kind (Kubernetes w Dockerze) z Calico, w którym zespoły `team-a` i `team-b` są od siebie odizolowane przez RBAC, ResourceQuota/LimitRange, NetworkPolicy, Pod Security Admission i polityki Kyverno. Skrypt testowy pokazuje izolację w dwóch wersjach: w naiwnej konfiguracji („przed") i po zabezpieczeniach („po").
 
 ## Wymagania
 
-- [Multipass](https://multipass.run) (maszyny wirtualne z Ubuntu), około 7 GB wolnej pamięci RAM
+- Docker, [kind](https://kind.sigs.k8s.io)
 - `kubectl`, `helm`, `openssl`, `make`
 
-Jeśli Multipass nie działa na którymś komputerze, awaryjnie można użyć k3d (k3s w Dockerze). Wtedy trzeba ręcznie przenieść ustawienia z `cluster/k3s-server-config.yaml`.
+Klaster nie mapuje portów 80/443, więc nie koliduje z innymi klastrami kind na tej samej maszynie.
 
 ## Uruchomienie
 
 ```bash
-make cluster        # k3s: serwer + 2 agenty, k3s-agent-2 dedykowany dla team-b
+make cluster        # kind + Calico: control-plane + 2 węzły, worker2 dedykowany dla team-b
 export KUBECONFIG=$PWD/kubeconfig
 make kyverno        # silnik Kyverno (bez polityk)
 
@@ -30,7 +30,7 @@ make destroy
 
 | Katalog | Zawartość |
 | --- | --- |
-| `cluster/` | instalacja k3s (szyfrowanie Secrets, audit log), Kyverno, usuwanie klastra |
+| `cluster/` | klaster kind (Calico, audit log), Kyverno, usuwanie klastra |
 | `platform/rbac/` | rola `team-developer` (zespół) i `platform-admin` (platforma, bez `cluster-admin`) |
 | `platform/tenant-base/` | szablon tenanta: RoleBinding, quota, LimitRange, NetworkPolicy |
 | `platform/tenants/` | nakładki kustomize dla `team-a` i `team-b` (namespace, PSA `restricted`, grupa) |
@@ -44,15 +44,15 @@ make destroy
 
 | Użytkownik | Grupa | Uprawnienia |
 | --- | --- | --- |
-| alice | `team-a-devs` | `team-developer` w `team-a` |
-| bob | `team-b-devs` | `team-developer` w `team-b` |
-| carol | `platform-admins` | `platform-admin` w całym klastrze: zarządza izolacją, ale nie czyta Secrets |
+| anna | `team-a-devs` | `team-developer` w `team-a` |
+| bartek | `team-b-devs` | `team-developer` w `team-b` |
+| magdalena | `platform-admins` | `platform-admin` w całym klastrze: zarządza izolacją, ale nie czyta Secrets |
 
 Testy używają impersonacji (`--as`, `--as-group`), więc certyfikaty nie są do nich potrzebne. `make users` służy do pokazania pełnego procesu nadawania dostępu.
 
 ## Plan wykonania
 
-1. **Klaster.** `make cluster`, `make kyverno`. Sprawdzić, że wszystkie 3 węzły są `Ready`, a `k3s-agent-2` ma taint `dedicated=team-b:NoSchedule`.
+1. **Klaster.** `make cluster`, `make kyverno`. Sprawdzić, że wszystkie 3 węzły są `Ready`, a `multitenancy-worker2` ma taint `dedicated=team-b:NoSchedule`.
 2. **Stan „przed".** `make naive`, `make test-before`. Oczekiwane: RBAC częściowo działa (rola `edit`), reszta testów kończy się FAIL. To pokazuje, że samo RBAC nie wystarcza.
 3. **Zabezpieczenia.** `make secure`, `make test-after`. Każdy FAIL to luka do wyjaśnienia lub naprawy.
 4. **Badanie podziałów.** Porównać izolację na poziomie namespace'u z dedykowanymi węzłami (`team-b`). Opcjonalnie dodać vcluster jako trzeci model i opisać, co każdy z nich chroni, a czego nie.
@@ -64,6 +64,6 @@ Testy używają impersonacji (`--as`, `--as-group`), więc certyfikaty nie są d
 Tych rzeczy nie dało się sprawdzić bez działającego klastra:
 
 - czy reguła `add-team-b-toleration` (JSON Patch `/spec/tolerations/-`) działa na tworzonych podach; jeśli nie, przepisać ją na `foreach`,
-- czy etykiety Traefika w k3s pasują do `allow-from-ingress` (`kubectl get pods -n kube-system --show-labels`),
+- `allow-from-ingress` zakłada Traefika w `kube-system`, którego kind nie ma; przy ingress-nginx trzeba zmienić selektor,
 - czy `nslookup` z busyboxa wraca szybko; jeśli test DNS jest niestabilny, użyć obrazu z `dig`,
-- czy podpisywanie CSR działa w Waszej wersji k3s (`make users`).
+- czy podpisywanie CSR działa na klastrze kind (`make users`).

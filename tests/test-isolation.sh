@@ -14,8 +14,8 @@ LABEL=${1:-$(date +%Y%m%d-%H%M%S)}
 mkdir -p results
 OUT="results/$LABEL.txt"
 
-AS_A=(--as=alice --as-group=team-a-devs)
-AS_ADMIN=(--as=carol --as-group=platform-admins)
+AS_A=(--as=anna --as-group=team-a-devs)
+AS_ADMIN=(--as=magdalena --as-group=platform-admins)
 ROWS=()
 PASS=0
 FAIL=0
@@ -30,7 +30,7 @@ can() { # argumenty dla "kubectl auth can-i"
   if kubectl auth can-i "$@" >/dev/null 2>&1; then echo allowed; else echo denied; fi
 }
 
-admit() { # namespace; manifest na stdin; próba jako alice (team-a), dry-run po stronie serwera
+admit() { # namespace; manifest na stdin; próba jako anna (team-a), dry-run po stronie serwera
   if kubectl apply --dry-run=server -n "$1" "${AS_A[@]}" -f - >/dev/null 2>&1; then
     echo allowed
   else
@@ -146,6 +146,15 @@ EOF
 
 kubectl wait --for=condition=Ready pod/netclient -n team-a --timeout=120s >/dev/null
 kubectl wait --for=condition=Ready pod/netclient pod/web -n team-b --timeout=120s >/dev/null
+
+# CNI (Calico) programuje politykę sieciową dla nowego poda z opóźnieniem
+# rzędu kilkunastu sekund. Czekamy, aż DNS zacznie działać, żeby test
+# nie mierzył tego opóźnienia zamiast izolacji.
+for _ in $(seq 1 30); do
+  kubectl exec -n team-a netclient -- nslookup -timeout=2 kubernetes.default.svc.cluster.local >/dev/null 2>&1 && break
+  sleep 2
+done
+sleep 3
 
 http() { # namespace klienta, URL
   if kubectl exec -n "$1" netclient -- wget -q -T 3 -O /dev/null "$2" >/dev/null 2>&1; then
