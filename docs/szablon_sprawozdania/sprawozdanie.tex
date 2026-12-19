@@ -1,0 +1,119 @@
+\documentclass[12pt]{article}
+
+\usepackage{weiiszablon}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,calc}
+
+\newcolumntype{R}{>{\raggedleft\arraybackslash}X}
+\setlength{\emergencystretch}{2.5em}
+\newcommand{\ttb}[1]{\texttt{\small #1}}
+
+% --- Dane na stronę tytułową ---
+\author{Jakub Misina 173675 \\ Filip Kula 173654}
+\title{Kubernetes jako platforma dla wielu zespołów}
+
+\begin{document}
+
+% Strona tytułowa
+\maketitle
+
+% Spis treści
+\tableofcontents
+
+% =============================================================================
+\section{Problem, zakres i cele projektu}
+\label{sec:problem-zakres-cele}
+
+\subsection{Problem i kontekst}
+\label{subsec:problem-kontekst}
+
+\subsection{Zakres projektu}
+\label{subsec:zakres}
+
+\subsection{Cele projektu i sposób ich weryfikacji}
+\label{subsec:cele-weryfikacja}
+
+% =============================================================================
+\section{Zespół projektowy}
+\label{sec:zespol-projektowy}
+
+\subsection{Podział zadań}
+\label{subsec:podzial-zadan}
+
+\subsection{Repozytorium projektu}
+\label{subsec:repozytorium}
+
+% =============================================================================
+\section{Założenia, dobór technologii i decyzje projektowe}
+\label{sec:zalozenia-technologie}
+
+\subsection{Przyjęte założenia środowiskowe}
+\label{subsec:zalozenia}
+
+\subsection{Stos technologiczny i uzasadnienie wyborów}
+\label{subsec:stos-technologiczny}
+
+% =============================================================================
+\section{Architektura rozwiązania}
+\label{sec:architektura}
+
+\subsection{Topologia klastra, namespace'y i grupy użytkowników}
+\label{subsec:topologia-namespace-grupy}
+
+\subsection{Przepływ żądania przez API server}
+\label{subsec:przeplyw-zadania}
+
+\subsection{Wtyczki i rozszerzenia Kubernetesa}
+\label{subsec:wtyczki-rozszerzenia}
+
+\subsection{Podział odpowiedzialności: zespół vs platforma}
+\label{subsec:podzial-odpowiedzialnosci}
+
+% =============================================================================
+\section{Kwestie bezpieczeństwa i konfiguracja izolacji}
+\label{sec:bezpieczenstwo-konfiguracja}
+
+\subsection{Model zagrożeń}
+\label{subsec:model-zagrozen}
+
+\subsection{Uwierzytelnianie i kontrola dostępu (RBAC)}
+\label{subsec:rbac}
+
+\subsection{Limity zasobów (ResourceQuota i LimitRange)}
+\label{subsec:limity-zasobow}
+
+\subsection{Izolacja sieciowa (NetworkPolicy)}
+\label{subsec:network-policy}
+
+\subsection{Pod Security Admission i polityki Kyverno}
+\label{subsec:psa-kyverno}
+
+\subsection{Szyfrowanie sekretów i audyt API servera}
+\label{subsec:szyfrowanie-audyt}
+
+% =============================================================================
+\section{Wyniki testów i porównanie modeli podziału}
+\label{sec:wyniki-testow}
+
+\subsection{Scenariusz testowy i wyniki ,,przed'' oraz ,,po''}
+\label{subsec:porownanie-wynikow}
+
+\subsection{Omówienie różnic}
+\label{subsec:omowienie-roznic}
+
+\subsection{Porównanie modeli podziału: namespace, dedykowane węzły, vcluster}
+\label{subsec:modele-podzialu}
+
+% =============================================================================
+\section{Podsumowanie, ograniczenia i rekomendacje}
+\label{sec:podsumowanie-ograniczenia}
+
+\subsection{Realizacja celów projektu}
+\label{subsec:realizacja-celow}
+
+\subsection{Ograniczenia współdzielonego klastra}
+\label{subsec:ograniczenia}
+
+\subsection{Dalsze rekomendacje i możliwe rozszerzenia}
+\label{subsec:rekomendacje}
+
+\end{document}

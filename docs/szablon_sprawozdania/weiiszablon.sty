@@ -1,0 +1,219 @@
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{weiiszablon}[2026/12/08 package <weiiszablon>]
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%% %
+%%% % weiiszablon.sty
+%%% %
+%%% % Plik stylu dla referatu projektowego
+%%% % Wydziału Elektrotechniki i Informatyki
+%%% % Politechniki Rzeszowskiej
+%%% %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\usepackage[polish]{babel}
+\usepackage[utf8]{inputenc} 			% kodowanie 
+\usepackage[T1]{fontenc} 				% czcionka Times New Roman
+\usepackage[a4paper,left=3.5cm,right=2cm,top=2cm,bottom=2.5cm,includefoot=false,includehead=false,footskip=1.16cm]{geometry} 	% wymiary strony
+\usepackage{courier} 					% czcionka courier
+\usepackage{mathptmx} 					% pakiet wymagany do czcionki Times New Roman
+\usepackage{graphicx} 					% pakiet graficzny
+\usepackage{enumitem} 					% spis treści i listy
+\usepackage{etoolbox} 					% pakiet umożliwiający edycję domyślnych komend
+\usepackage{amsmath} 					% pakiet matematyczny
+\usepackage{amssymb} 					% symbole matematyczne
+\usepackage{color} 						% podstawowe kolory
+\usepackage[table]{xcolor} 				% rozszerzone kolory i kolorowanie tabel
+\usepackage{booktabs} 					% estetyczne tabele
+\usepackage{tabularx} 					% elastyczne tabele
+\usepackage{float} 						% pozycjonowanie figur i tabel [H]
+
+\usepackage[final]{listingsutf8}        % styl dla formatowania kodów źródłowych
+\usepackage{tikz}
+\usepackage{bm}							% dla pogrubionych i pochylonych czcionek w środowisku matematycznym
+
+\usepackage{caption}
+\usepackage{lmodern}
+
+% kropki po numeracji rozdziałów w spisie treści
+\usepackage{tocloft} 	
+\usepackage{chngcntr}				
+\usepackage[hyphens]{xurl}
+\usepackage[compact,pagestyles]{titlesec} 
+\usepackage[all]{nowidow}
+% na potrzeby pionowego symbolu mikro 
+\usepackage{scalerel}
+
+\usepackage[unicode=true,naturalnames,psdextra]{hyperref}
+
+\renewcommand{\cftsecaftersnum}{.}
+\renewcommand{\cftsubsecaftersnum}{.}
+\renewcommand{\cftsubsubsecaftersnum}{.}
+\newcommand{\komentarz}[1]{}
+
+% zmiana odległości przed rozdziałami w spisie treści
+\makeatletter 
+\newskip\old@cftbeforesecskip
+\old@cftbeforesecskip\cftbeforesecskip
+\let\old@l@section\l@section
+\def\l@section#1#2{\old@l@section{#1}{#2}\cftbeforesecskip0pt}
+\makeatother
+
+\renewcommand{\cftsecleader}{\cftdotfill{\cftdotsep}}
+
+\linespread{1.5} % interlinia 1.5				
+
+% parametry dla kodów źródłowych
+\definecolor{mygreen}{rgb}{0,0.6,0}
+\definecolor{mygray}{gray}{0.6}
+\definecolor{mymauve}{rgb}{0.58,0,0.82}
+\definecolor{niebieski}{RGB}{0,130,150}
+
+\lstset{ 
+  backgroundcolor=\color{white},
+  basicstyle=\linespread{0.85}\footnotesize\ttfamily,
+  breakatwhitespace=false,
+  breaklines=true,
+  captionpos=t,
+  commentstyle=\color{mygreen},
+  columns=flexible,
+  extendedchars=true,
+  firstnumber=1,
+  frame=single,
+  keepspaces=true,
+  keywordstyle=\color{blue},
+  numbers=left,
+  numbersep=5pt,
+  numberstyle=\tiny\color{mygray},
+  rulecolor=\color{black},
+  showspaces=false,
+  showstringspaces=false,
+  showtabs=false,
+  stepnumber=1,
+  stringstyle=\color{mymauve},
+  tabsize=2
+}
+
+% rozmiar czcionki numeru strony
+\renewpagestyle{plain}{\setfoot{}{\footnotesize\thepage}{}}
+
+%%%%%%%% odsunięcie wypunktowania
+\setlist[enumerate,1]{label=\arabic*),leftmargin=1.25cm,itemsep=0pt,topsep=0pt}
+\setlist[itemize,1]{label={--},labelsep=0.4cm,leftmargin=1.25cm,itemsep=0pt,topsep=0pt}
+\setlist[itemize,2]{label={--},labelsep=0.4cm,leftmargin=0.6cm,itemsep=0pt,topsep=0pt}
+\setlist{noitemsep}
+\setlist{topsep=0pt}
+
+\makeatletter
+\newcommand{\advanceitemizelevel}{\advance\@itemdepth\@ne}
+\makeatother
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\setlength\parindent{1.25cm}		% wcięcie 1.25 cm
+\newlength\mylen
+\setlength\mylen{\parindent}
+
+\titleformat{\section}
+  {\normalfont\fontsize{16pt}{16pt}\bfseries}
+  {\makebox[\mylen][l]{\thesection.}}
+  {0pt}
+  {}
+
+\titleformat{\subsection}
+  {\normalfont\fontsize{14pt}{14pt}\bfseries}
+  {\makebox[\mylen][l]{\thesubsection.}}
+  {0pt}
+  {}
+
+\titleformat{\subsubsection}
+  {\normalfont\fontsize{12pt}{12pt}\bfseries}
+  {\makebox[\mylen][l]{\thesubsubsection.}}
+  {0pt}
+  {}
+
+\titlespacing*{\section}{0pt}{*0}{14pt}
+\titlespacing*{\subsection}{0pt}{14pt}{12pt}
+\titlespacing*{\subsubsection}{0pt}{12pt}{0pt}
+
+% komenda dla pustej strony
+\newcommand\blankpage{ 
+	\null
+	\thispagestyle{empty}
+	\newpage}
+
+\addto\captionspolish{\renewcommand{\figurename}{Rys.}}
+
+\renewcommand{\thetable}{\arabic{section}.\arabic{table}}
+\renewcommand{\thefigure}{\arabic{section}.\arabic{figure}}
+\renewcommand{\theequation}{\arabic{section}.\arabic{equation}}
+
+\AtBeginEnvironment{figure}{}\AtEndEnvironment{figure}{\addvspace{12pt}}
+\AtBeginEnvironment{table}{\small}\AtEndEnvironment{table}{\normalsize\vspace{12pt}}
+\AtBeginEnvironment{tabular}{\fontsize{10}{9}\selectfont}
+\AtBeginDocument{\counterwithin{lstlisting}{section}\counterwithin{figure}{section}\counterwithin{table}{section}\counterwithin{equation}{section}}
+
+\DeclareCaptionLabelFormat{cfscr}{#1 #2}
+\DeclareCaptionFont{ftscr}{\fontsize{9}{11pt}\selectfont}
+\DeclareCaptionLabelSeparator{labscr}{. }
+\captionsetup[table]{labelformat=cfscr,labelfont=ftscr,labelseparator=labscr,textfont=ftscr,position=top,skip=3pt}
+\captionsetup[figure]{labelformat=cfscr,labelfont=ftscr,labelseparator=labscr,textfont=ftscr,position=bottom,skip=3pt}
+\captionsetup[lstlisting]{labelformat=cfscr,labelfont=ftscr,labelseparator=labscr,textfont=ftscr,position=bottom,skip=3pt}
+
+% na potrzeby pionowego symbolu mikro
+\newsavebox{\fooboxMU}
+\newcommand{\slantbox}[2][0]{\colorlet{slantcolor}{.}\mbox{%
+        \sbox{\fooboxMU}{\color{slantcolor}#2}%
+        \hskip\wd\fooboxMU%
+        \pdfsave%
+        \pdfsetmatrix{1 0 #1 1}%
+        \llap{\usebox{\fooboxMU}}%
+        \pdfrestore%
+}}
+\newcommand\unslant[2][-.2]{%
+  \mkern1mu%
+  \ThisStyle{\slantbox[#1]{$\SavedStyle#2$}}%
+  \mkern-1mu%
+}
+
+\newenvironment{example}{ 
+\textbf{\textcolor{mygray}{Przykład:}}\hspace{0.85cm}
+}{}
+
+\newcommand{\kod}[1]{\texttt{#1}}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%% domyślne dane projektu (autorzy i temat)
+\makeatletter
+\renewcommand\author[1]{\renewcommand\@author{#1}}
+\renewcommand\@author{Imię Nazwisko}
+
+\renewcommand\title[1]{\renewcommand\@title{#1}}
+\renewcommand\@title{Tytuł sprawozdania}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%% strona tytułowa referatu
+\renewcommand{\maketitle}{
+\begin{titlepage}
+\begin{center}
+\vskip4cm
+\includegraphics[width=12.5cm]{auxiliary/logoweii.jpg}
+\\[4cm]
+{\textbf{\Large \@author}}
+\\[1cm]
+{\Large \@title}
+\\[4cm]
+\end{center}
+\vfill
+\begin{center}
+{\Large Rzeszów, \the\year}
+\end{center}
+\end{titlepage}
+}
+\makeatother
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\let\oldsection\section
+\renewcommand{\section}{\clearpage\oldsection}
+\newcommand{\microS}{$\unslant\mu$}
+\endinput
