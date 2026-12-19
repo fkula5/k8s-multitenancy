@@ -1,0 +1,17 @@
+# Scenariusz "przed": typowa naiwna konfiguracja.
+# Namespace'y bez Pod Security, bez quot, bez NetworkPolicy.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: team-a
+  labels:
+    team: a
+    role: tenant
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: team-b
+  labels:
+    team: b
+    role: tenant

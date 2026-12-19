@@ -1,0 +1,28 @@
+# Obrazy w namespace'ach zespołów muszą mieć jawny tag inny niż latest.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: disallow-latest-tag
+  annotations:
+    policies.kyverno.io/title: Zakaz tagu latest
+    policies.kyverno.io/description: >-
+      Tag latest nie wskazuje konkretnej wersji obrazu, więc nie wiadomo,
+      co faktycznie działa w klastrze.
+spec:
+  background: true
+  rules:
+    - name: require-explicit-tag
+      match:
+        any:
+          - resources:
+              kinds: ["Pod"]
+              namespaceSelector:
+                matchLabels:
+                  role: tenant
+      validate:
+        failureAction: Enforce
+        message: "Obraz musi mieć jawny tag inny niż latest."
+        foreach:
+          - list: "request.object.spec.[containers, initContainers, ephemeralContainers][]"
+            pattern:
+              image: "*:* & !*:latest"

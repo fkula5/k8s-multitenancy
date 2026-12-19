@@ -1,0 +1,18 @@
+# Domyślne requests/limits dla kontenerów bez zasobów oraz górny limit
+# na jeden kontener (ochrona przed "noisy neighbor").
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: team-limits
+spec:
+  limits:
+    - type: Container
+      defaultRequest:
+        cpu: 100m
+        memory: 128Mi
+      default:
+        cpu: 500m
+        memory: 512Mi
+      max:
+        cpu: "1"
+        memory: 1Gi

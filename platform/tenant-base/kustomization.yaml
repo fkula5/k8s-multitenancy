@@ -1,0 +1,9 @@
+# Szablon tenanta: to samo dostaje każdy zespół. Namespace i grupę
+# ustawia nakładka w platform/tenants/<zespół>.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - rolebinding.yaml
+  - resource-quota.yaml
+  - limit-range.yaml
+  - network-policies.yaml

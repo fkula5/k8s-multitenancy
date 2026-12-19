@@ -1,0 +1,9 @@
+# Namespace na usługi platformy (np. monitoring). Nie jest tenantem.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: platform
+  labels:
+    role: platform
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: restricted

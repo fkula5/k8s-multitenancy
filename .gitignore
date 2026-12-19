@@ -1,0 +1,9 @@
+# Dane uwierzytelniające: nigdy do repozytorium
+kubeconfig
+*.kubeconfig
+users/*.key
+users/*.crt
+users/*.csr
+
+# Wyniki lokalnych uruchomień (kopiujcie wybrane do docs/ do sprawozdania)
+results/

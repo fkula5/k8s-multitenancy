@@ -1,0 +1,72 @@
+# Model podziału "dedykowane węzły": pody team-b trafiają wyłącznie na
+# węzeł z etykietą dedicated=team-b, a inne zespoły nie mogą się tam dostać.
+#
+# Węzeł ma taint dedicated=team-b:NoSchedule (ustawiany w setup-k3s.sh),
+# więc bez tolerancji nikt na nim nie wyląduje. Kyverno:
+#  1. dopisuje podom team-b nodeSelector i tolerancję (zespół nie musi
+#     pamiętać o tym w manifestach i nie może tego pominąć),
+#  2. odrzuca pody spoza team-b, które próbują dodać tę tolerancję.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: team-b-dedicated-nodes
+  annotations:
+    # Reguły działają na Podach; bez autogen dla kontrolerów, bo ścieżki
+    # JSON Patch są zapisane dla Poda.
+    pod-policies.kyverno.io/autogen-controllers: none
+spec:
+  rules:
+    - name: pin-team-b-to-dedicated-node
+      match:
+        any:
+          - resources:
+              kinds: ["Pod"]
+              namespaces: ["team-b"]
+              operations: ["CREATE"]
+      mutate:
+        patchStrategicMerge:
+          spec:
+            nodeSelector:
+              dedicated: team-b
+        # Do sprawdzenia przy pierwszym uruchomieniu: tolerancja dopisywana
+        # na koniec listy (lista zawsze istnieje dzięki DefaultTolerationSeconds).
+    - name: add-team-b-toleration
+      match:
+        any:
+          - resources:
+              kinds: ["Pod"]
+              namespaces: ["team-b"]
+              operations: ["CREATE"]
+      mutate:
+        patchesJson6902: |-
+          - op: add
+            path: /spec/tolerations/-
+            value:
+              key: dedicated
+              operator: Equal
+              value: team-b
+              effect: NoSchedule
+    - name: block-foreign-toleration
+      match:
+        any:
+          - resources:
+              kinds: ["Pod"]
+              namespaceSelector:
+                matchLabels:
+                  role: tenant
+      exclude:
+        any:
+          - resources:
+              namespaces: ["team-b"]
+      validate:
+        failureAction: Enforce
+        message: "Tylko team-b może uruchamiać pody na węźle dedykowanym team-b."
+        deny:
+          conditions:
+            any:
+              - key: "{{ request.object.spec.tolerations[?key=='dedicated'].value || `[]` }}"
+                operator: AnyIn
+                value: ["team-b"]
+              - key: "{{ request.object.spec.nodeSelector.dedicated || '' }}"
+                operator: Equals
+                value: team-b

@@ -1,0 +1,39 @@
+apiVersion: audit.k8s.io/v1
+kind: Policy
+# Nie logujemy etapu RequestReceived, żeby nie dublować wpisów.
+omitStages:
+  - RequestReceived
+rules:
+  # Dostęp do sekretów: tylko metadane, nigdy treść.
+  - level: Metadata
+    resources:
+      - group: ""
+        resources: ["secrets", "configmaps"]
+
+  # Zmiany uprawnień i polityk izolacji: pełne żądanie.
+  - level: Request
+    verbs: ["create", "update", "patch", "delete"]
+    resources:
+      - group: "rbac.authorization.k8s.io"
+      - group: "networking.k8s.io"
+        resources: ["networkpolicies"]
+      - group: ""
+        resources: ["namespaces", "resourcequotas", "limitranges"]
+      - group: "kyverno.io"
+
+  # exec i port-forward do podów.
+  - level: Metadata
+    resources:
+      - group: ""
+        resources: ["pods/exec", "pods/attach", "pods/portforward"]
+
+  # Szum systemowy pomijamy.
+  - level: None
+    users: ["system:kube-proxy"]
+  - level: None
+    userGroups: ["system:nodes"]
+  - level: None
+    nonResourceURLs: ["/healthz*", "/readyz*", "/livez*", "/version"]
+
+  # Wszystko inne: metadane.
+  - level: Metadata
