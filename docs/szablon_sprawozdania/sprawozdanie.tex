@@ -26,11 +26,59 @@
 \subsection{Problem i kontekst}
 \label{subsec:problem-kontekst}
 
+Współdzielenie jednego klastra Kubernetes przez wiele zespołów (tzw. \emph{multitenancy}) pozwala ograniczyć koszty infrastruktury, uprościć utrzymanie wspólnych usług platformowych oraz przyspieszyć uruchamianie nowych aplikacji w porównaniu z utrzymywaniem osobnych klastrów dla każdego zespołu. Takie podejście wiąże się jednak z istotnym ryzykiem bezpieczeństwa: domyślny podział na przestrzenie nazw (\emph{namespaces}) zapewnia jedynie logiczne grupowanie obiektów w API klastra, a nie rzeczywistą izolację.
+
+Bez dodatkowych mechanizmów ochronnych nieostrożny lub złośliwy użytkownik z uprawnieniami w swoim namespace'ie może doprowadzić do szeregu zagrożeń, takich jak:
+\begin{itemize}
+    \item odczyt wrażliwych danych innego zespołu (np. obiektów \ttb{Secret} lub logów podów),
+    \item zakłócenie pracy pozostałych aplikacji przez nadmierne zużycie wspólnych zasobów CPU i pamięci (tzw. efekt \emph{noisy neighbor}),
+    \item nieautoryzowana komunikacja sieciowa z usługami innych zespołów lub niekontrolowany ruch wychodzący poza klaster,
+    \item uruchamianie nadmiernie uprzywilejowanych kontenerów (np. w trybie \ttb{privileged}, jako \ttb{root} lub z użyciem \ttb{hostNetwork}),
+    \item eskalacja uprawnień w klastrze poprzez modyfikację reguł izolacji albo tworzenie własnych powiązań ról (\ttb{RoleBinding}).
+\end{itemize}
+
+Odbiorcami projektowanego rozwiązania są dwa rodzaje użytkowników: zespoły deweloperskie (\ttb{team-a} oraz \ttb{team-b}), które wdrażają i utrzymują własne aplikacje w wydzielonych przestrzeniach nazw, oraz zespół platformowy (\ttb{platform}), odpowiedzialny za konfigurację i nadzór nad mechanizmami izolacji klastra. Istotnym wyzwaniem jest przy tym wyznaczenie wyraźnej granicy odpowiedzialności --- tak, aby administratorzy platformy mogli zarządzać bezpieczeństwem klastra, nie uzyskując jednocześnie nadmiarowego dostępu do sekretów aplikacji poszczególnych zespołów.
+
 \subsection{Zakres projektu}
 \label{subsec:zakres}
 
+Przedmiotem projektu jest przygotowanie, zabezpieczenie oraz weryfikacja wielozespołowego klastra Kubernetes opartego na lekkiej dystrybucji \ttb{k3s}. W zakres prac wchodzą:
+\begin{itemize}
+    \item uruchomienie lokalnego klastra \ttb{k3s} (1 węzeł serwera oraz 2 węzły agentów) z podziałem na przestrzenie nazw \ttb{team-a}, \ttb{team-b} oraz \ttb{platform},
+    \item konfiguracja wbudowanych mechanizmów izolacji i kontroli dostępu: RBAC, \ttb{ResourceQuota}, \ttb{LimitRange}, \ttb{NetworkPolicy} (model \emph{default-deny} z wyjątkami) oraz Pod Security Admission w profilu \ttb{restricted},
+    \item wdrożenie silnika polityk Kyverno wraz z regułami jako kod uzupełniającymi Pod Security (zakaz używania tagu obrazu \ttb{latest}, wymuszanie kierowania podów zespołu \ttb{team-b} na dedykowany węzeł oraz blokowanie ręcznych tolerancji tego węzła przez inne zespoły),
+    \item włączenie szyfrowania sekretów w bazie danych klastra oraz rejestrowania zdarzeń w logu audytowym API servera,
+    \item przygotowanie zautomatyzowanego skryptu testów izolacji porównującego konfigurację naiwną (,,przed'') z konfiguracją zabezpieczoną (,,po'') w postaci powtarzalnych wyników PASS/FAIL,
+    \item określenie podziału uprawnień i odpowiedzialności między zespołami deweloperskimi a administratorami platformy,
+    \item analiza porównawcza modeli podziału klastra: namespace na zespół, dedykowane węzły oraz wirtualne klastry (\ttb{vcluster}).
+\end{itemize}
+
+Poza zakresem implementacyjnym projektu pozostają świadomie: wdrożenie klastra w chmurze publicznej, wykorzystanie systemu operacyjnego Talos Linux dla węzłów, integracja z zewnętrznym dostawcą tożsamości (OIDC/IdP) oraz pełna ochrona przed ucieczką z kontenera na poziomie jądra systemu operacyjnego. Zagadnienia te są rozważane jedynie w części poświęconej ograniczeniom i dalszym rekomendacjom.
+
 \subsection{Cele projektu i sposób ich weryfikacji}
 \label{subsec:cele-weryfikacja}
+
+Głównym celem projektu jest wykazanie, że w odpowiednio skonfigurowanym klastrze Kubernetes zespół A nie może odczytać danych, zmienić konfiguracji ani zakłócić pracy zespołu B, oraz jednoznaczne określenie zakresu uprawnień pozostających po stronie administratorów platformy. Szczegółowe cele projektowe, uporządkowane według priorytetu wraz ze sposobem ich weryfikacji, zestawiono w tabeli~\ref{tab:cele-projektu}.
+
+\begin{table}[H]
+\centering
+\caption{Cele projektowe i sposób weryfikacji ich realizacji}
+\label{tab:cele-projektu}
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{c|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Priorytet} & \textbf{Cel projektowy} & \textbf{Sposób weryfikacji} \\
+\midrule
+1 & Przygotowanie klastra \ttb{k3s} z podziałem na namespace'y oraz warstwową izolacją (RBAC, \ttb{ResourceQuota}, \ttb{LimitRange}, \ttb{NetworkPolicy}, PSA, Kyverno). & Weryfikacja gotowości węzłów (\ttb{Ready}), poprawności zastosowanych manifestów oraz raportów polityk Kyverno (\ttb{policyreport}). \\
+\midrule
+2 & Praktyczne sprawdzenie izolacji między zespołami w obszarze uprawnień, polityk admission, sieci i podziału na węzły. & Uruchomienie skryptu testów izolacji dla wariantu naiwnego (,,przed'') oraz zabezpieczonego (,,po'') z tabelą wyników PASS/FAIL i analizą odmów HTTP~403 w logu audytowym. \\
+\midrule
+3 & Wyznaczenie granicy uprawnień i zadań między zespołami deweloperskimi a administratorami platformy. & Sprawdzenie uprawnień roli \ttb{platform-admin} poleceniami \ttb{kubectl auth can-i} (zarządzanie izolacją bez odczytu sekretów zespołów) oraz opracowanie macierzy odpowiedzialności. \\
+\midrule
+4 & Porównanie modeli podziału klastra: namespace na zespół, dedykowane węzły oraz \ttb{vcluster}. & Test przypisania podów zespołu \ttb{team-b} do dedykowanego węzła oraz zestawienie porównawcze wariantów pod względem izolacji, złożoności i kosztów. \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
 % =============================================================================
 \section{Zespół projektowy}
@@ -39,8 +87,56 @@
 \subsection{Podział zadań}
 \label{subsec:podzial-zadan}
 
+Projekt jest realizowany przez dwuosobowy zespół: Filipa Kulę (nr indeksu 173654) oraz Jakuba Misinę (nr indeksu 173675). Zgodnie z założeniami organizacyjnymi przedmiotu każdy członek zespołu rozumie całość architektury i mechanizmów izolacji, natomiast główne obszary odpowiedzialności zostały podzielone w sposób zestawiony w tabeli~\ref{tab:podzial-zadan}.
+
+\begin{table}[H]
+\centering
+\caption{Podział zadań w zespole projektowym}
+\label{tab:podzial-zadan}
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{l|>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Członek zespołu} & \textbf{Główne obszary odpowiedzialności} \\
+\midrule
+Filip Kula (173654) & Przygotowanie szkieletu repozytorium i klastra \ttb{k3s} (skrypty instalacyjne, szyfrowanie sekretów, polityka audytu), konfiguracja RBAC, szablonu tenantów (\ttb{ResourceQuota}, \ttb{LimitRange}, \ttb{NetworkPolicy}), polityk Kyverno oraz skryptu testów izolacji. \\
+\midrule
+Jakub Misina (173675) & Opracowanie i redakcja dokumentacji projektowej w \LaTeX, przygotowanie opisu wymagań, architektury i modelu zagrożeń, analiza porównawcza modeli podziału klastra oraz zebranie i opracowanie wyników testów (,,przed'' i ,,po''). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
 \subsection{Repozytorium projektu}
 \label{subsec:repozytorium}
+
+Kod źródłowy, manifesty Kubernetes, skrypty automatyzujące oraz niniejsza dokumentacja są przechowywane w repozytorium GitHub dostępnym pod adresem:
+
+\begin{center}
+\url{https://github.com/fkula5/k8s-multitenancy}
+\end{center}
+
+Repozytorium ma charakter publiczny i nie zawiera rzeczywistych sekretów ani danych uwierzytelniających --- pliki \ttb{kubeconfig}, klucze prywatne, certyfikaty oraz żądania CSR są wykluczone ze śledzenia w pliku \ttb{.gitignore}. Organizację katalogów przedstawiono w tabeli~\ref{tab:struktura-repo}.
+
+\begin{table}[H]
+\centering
+\caption{Struktura repozytorium projektu}
+\label{tab:struktura-repo}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{l|>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Katalog} & \textbf{Zawartość} \\
+\midrule
+\ttb{cluster/} & Skrypty instalacji i usuwania klastra \ttb{k3s} (szyfrowanie \ttb{Secrets}, polityka audytu) oraz instalacji silnika Kyverno. \\
+\ttb{platform/rbac/} & Definicje ról \ttb{team-developer} oraz \ttb{platform-admin}. \\
+\ttb{platform/tenant-base/} & Bazowy szablon tenanta: \ttb{RoleBinding}, \ttb{ResourceQuota}, \ttb{LimitRange}, \ttb{NetworkPolicy}. \\
+\ttb{platform/tenants/} & Nakładki Kustomize dla \ttb{team-a} i \ttb{team-b} (namespace, profil PSA \ttb{restricted}, grupa). \\
+\ttb{platform/kyverno/} & Polityki Kyverno: zakaz tagu \ttb{latest} oraz przypięcie \ttb{team-b} do dedykowanego węzła. \\
+\ttb{scenarios/} & Konfiguracja naiwna (,,przed'') do porównania z wariantem zabezpieczonym. \\
+\ttb{users/} & Skrypt tworzenia użytkowników przez CertificateSigningRequest API. \\
+\ttb{tests/} & Skrypt \ttb{test-isolation.sh} testujący RBAC, admission, sieć i podział na węzły. \\
+\ttb{docs/} & Konspekt oraz dokumentacja projektowa w \LaTeX\ (\ttb{szablon\_sprawozdania/}). \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
 % =============================================================================
 \section{Założenia, dobór technologii i decyzje projektowe}
