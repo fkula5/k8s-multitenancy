@@ -145,8 +145,60 @@ Repozytorium ma charakter publiczny i nie zawiera rzeczywistych sekretów ani da
 \subsection{Przyjęte założenia środowiskowe}
 \label{subsec:zalozenia}
 
+Przyjęto, że środowisko projektowe musi być w pełni darmowe, powtarzalne i możliwe do uruchomienia lokalnie na komputerach zespołu, bez ponoszenia kosztów usług chmurowych. Do uruchomienia klastra wielowęzłowego wykorzystano maszyny wirtualne z systemem Ubuntu~24.04 zarządzane przez narzędzie \ttb{Multipass}. Minimalny zestaw wymagań lokalnych obejmuje również narzędzia \ttb{kubectl}, \ttb{helm}, \ttb{openssl} oraz \ttb{make}.
+
+Konfiguracja zasobów maszyn wirtualnych tworzonych w skrypcie \path{cluster/setup-k3s.sh} została dobrana tak, aby utrzymać rozsądne zużycie pamięci operacyjnej (łącznie ok. 7~GB RAM), a jednocześnie umożliwić testy izolacji na osobnych węzłach:
+\begin{itemize}
+    \item \ttb{k3s-server} --- 2~vCPU, 3~GB~RAM, 10~GB dysku (warstwa sterująca \emph{control plane}),
+    \item \ttb{k3s-agent-1} --- 2~vCPU, 2~GB~RAM, 10~GB dysku (węzeł roboczy współdzielony),
+    \item \ttb{k3s-agent-2} --- 2~vCPU, 2~GB~RAM, 10~GB dysku (węzeł dedykowany dla zespołu \ttb{team-b}, oznaczony etykietą \ttb{dedicated=team-b} oraz taintem \ttb{dedicated=team-b:NoSchedule}).
+\end{itemize}
+
+Jako wariant awaryjny, w przypadku braku możliwości uruchomienia maszyn wirtualnych \ttb{Multipass} na danym stanowisku, przewidziano użycie \ttb{k3d} (\ttb{k3s} w kontenerach Docker) z ręcznym przeniesieniem ustawień z pliku \path{cluster/k3s-server-config.yaml}.
+
+Ponadto założono, że zautomatyzowane testy uprawnień i polityk admission korzystają z mechanizmu impersonacji Kubernetes (\ttb{--as} oraz \ttb{--as-group}), dzięki czemu nie wymagają zewnętrznego dostawcy tożsamości (IdP/OIDC). Pełny proces wydawania dostępów dla użytkowników końcowych z wykorzystaniem certyfikatów X.509 jest dodatkowo prezentowany przez skrypt \path{users/create-user.sh} oparty na CertificateSigningRequest API.
+
 \subsection{Stos technologiczny i uzasadnienie wyborów}
 \label{subsec:stos-technologiczny}
+
+Dobór narzędzi podyktowany był trzema kryteriami: darmowym i lokalnym działaniem, rzeczywistym egzekwowaniem mechanizmów izolacji (nie tylko ich deklarowaniem w manifestach) oraz zgodnością ze standardami ekosystemu Kubernetes. Zestawienie wybranych technologii przedstawiono w tabeli~\ref{tab:stos-technologiczny}.
+
+\begin{table}[htbp]
+\centering
+\caption{Stos technologiczny wykorzystany w projekcie}
+\label{tab:stos-technologiczny}
+\linespread{1.0}\selectfont
+\renewcommand{\arraystretch}{1.08}
+\begin{tabularx}{\textwidth}{l|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Warstwa} & \textbf{Technologia} & \textbf{Uzasadnienie wyboru} \\
+\midrule
+Klaster & \ttb{k3s} (1 serwer + 2 agenty na \ttb{Multipass}; awaryjnie \ttb{k3d}) & Lekka, certyfikowana dystrybucja Kubernetes z wbudowanym CNI, kontrolerem \ttb{NetworkPolicy} (\ttb{kube-router}) i obsługą wolumenów. Wiele węzłów umożliwia test dedykowanego węzła. \\
+\midrule
+Dostęp do klastra & \ttb{kubectl}, certyfikaty X.509 (CSR API), impersonacja (\ttb{--as}) & Odwzorowanie osobnych użytkowników i grup bez konieczności wdrażania zewnętrznego serwera IdP. \\
+\midrule
+Uprawnienia & RBAC (\ttb{Role}, \ttb{RoleBinding}, \ttb{ClusterRole}) & Natywny mechanizm autoryzacji Kubernetes pozwalający nadawać minimalne uprawnienia całym grupom. \\
+\midrule
+Limity zasobów & \ttb{ResourceQuota}, \ttb{LimitRange} & Wbudowana ochrona przed efektem \emph{noisy neighbor} oraz wymuszanie domyślnych i maksymalnych limitów kontenerów. \\
+\midrule
+Izolacja sieciowa & \ttb{NetworkPolicy} (\emph{default-deny} + wyjątki) & Egzekwowana bezpośrednio przez wbudowany w \ttb{k3s} kontroler polityk sieciowych (\ttb{kube-router}). \\
+\midrule
+Polityki jako kod & Kyverno (instalowane przez Helm) & Rozszerza możliwości Pod Security Admission o reguły niestandardowe (zakaz tagu \ttb{latest}, wymuszanie \ttb{nodeSelector} i blokada tolerancji). \\
+\midrule
+Szablony manifestów & Kustomize & Pozwala współdzielić bazową konfigurację izolacji (\path{platform/tenant-base/}) pomiędzy zespołami bez duplikacji plików YAML. \\
+\midrule
+Testy izolacji & Skrypt Bash, \ttb{kubectl auth can-i}, \ttb{wget}/\ttb{nslookup} z podów & Powtarzalna weryfikacja stanu ,,przed'' i ,,po'' z czytelną tabelą wyników PASS/FAIL. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Najważniejsze decyzje projektowe obejmują:
+\begin{itemize}
+    \item \textbf{Wybór \ttb{k3s} z włączonymi opcjami utwardzania od startu} --- plik \ttb{cluster/k3s-server-config.yaml} wymusza szyfrowanie obiektów \ttb{Secret} w bazie danych klastra (\ttb{secrets-encryption: true}), ograniczenie praw dostępu do pliku \ttb{kubeconfig} (\ttb{write-kubeconfig-mode: "0600"}) oraz rejestrowanie zdarzeń w logu audytowym API servera.
+    \item \textbf{Pozostawienie domyślnego CNI z \ttb{kube-router}} --- zapewnia egzekwowanie reguł \ttb{NetworkPolicy} od razu po instalacji klastra, bez dodatkowej złożoności związanej z wdrażaniem Calico lub Cilium.
+    \item \textbf{Połączenie Pod Security Admission z Kyverno} --- natywne PSA skutecznie blokuje najbardziej niebezpieczne konfiguracje podów (tryb \ttb{restricted}), natomiast Kyverno pozwala wyrazić specyficzne wymagania platformy w postaci polityk jako kod.
+    \item \textbf{Wykorzystanie Kustomize dla tenantów} --- wspólne zabezpieczenia każdego zespołu znajdują się w jednym miejscu (\ttb{platform/tenant-base/}), a katalogi \ttb{team-a} i \ttb{team-b} definiują jedynie różnice (nazwę namespace'u, etykiety PSA oraz docelową grupę RBAC).
+\end{itemize}
 
 % =============================================================================
 \section{Architektura rozwiązania}
