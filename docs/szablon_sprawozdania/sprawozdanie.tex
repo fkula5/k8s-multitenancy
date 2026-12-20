@@ -434,20 +434,129 @@ Granica między platformą a zespołem nie jest jednak całkowicie szczelna. Rol
 \subsection{Model zagrożeń}
 \label{subsec:model-zagrozen}
 
+Przy projektowaniu mechanizmów izolacji przyjęto następujący model zagrożeń:
+\begin{itemize}
+    \item \textbf{Atakujący} --- nieostrożny lub złośliwy członek zespołu \ttb{team-a} (użytkownik \ttb{anna} z grupy \ttb{team-a-devs}), posiadający poprawne uwierzytelnienie i uprawnienia do wdrażania aplikacji we własnym namespace'ie \ttb{team-a}.
+    \item \textbf{Cele atakującego}:
+    \begin{itemize}
+        \item odczyt danych zespołu \ttb{team-b} (obiektów \ttb{Secret}, logów podów, dostępu przez \ttb{exec}),
+        \item zakłócenie pracy zespołu \ttb{team-b} poprzez wyczerpanie wspólnych zasobów obliczeniowych lub nieautoryzowany ruch sieciowy,
+        \item eskalacja uprawnień w klastrze (usunięcie własnych reguł \ttb{NetworkPolicy}, zmiana \ttb{ResourceQuota}, tworzenie \ttb{RoleBinding}, \ttb{ClusterRole} lub \ttb{Namespace}),
+        \item uruchomienie kontenera łamiącego izolację węzła (np. \ttb{privileged}, jako \ttb{root}, z \ttb{hostNetwork}) lub umieszczenie poda na węźle dedykowanym zespołu \ttb{team-b}.
+    \end{itemize}
+    \item \textbf{Poza modelem zagrożeń} --- przejęcie uprawnień na poziomie hosta/węzła, przejęcie konta administratora infrastruktury (\ttb{cluster-admin} / \ttb{talosconfig}) oraz wykorzystanie nieznanych podatności w jądrze systemu operacyjnego prowadzących do ucieczki z kontenera.
+\end{itemize}
+
 \subsection{Uwierzytelnianie i kontrola dostępu (RBAC)}
 \label{subsec:rbac}
+
+Uwierzytelnianie użytkowników realizowane jest przy użyciu certyfikatów klienta X.509 podpisywanych przez CA klastra za pośrednictwem CertificateSigningRequest API (skrypt \path{users/create-user.sh}). Klucz prywatny RSA~2048-bitowy oraz żądanie CSR zawierają nazwę użytkownika w polu \ttb{CN} i nazwę grupy w polu \ttb{O}. Ważność certyfikatu jest ograniczona do 7~dni (\ttb{expirationSeconds: 604800}), a wygenerowany plik \ttb{kubeconfig} i klucz prywatny otrzymują uprawnienia \ttb{0600}.
+
+W scenariuszu naiwnym (,,przed'', plik \path{scenarios/naive-rbac.yaml}) zespoły otrzymują wbudowaną rolę \ttb{edit}. Jest ona jednak zbyt szeroka dla środowiska wielozespołowego --- pozwala m.in. na modyfikację i usuwanie własnych obiektów \ttb{NetworkPolicy}.
+
+W konfiguracji zabezpieczonej (,,po'') rolę \ttb{edit} zastąpiono dedykowaną rolą \ttb{team-developer} (\path{platform/rbac/team-developer.yaml}), zdefiniowaną jako \ttb{ClusterRole} i przypisywaną wyłącznie przez \ttb{RoleBinding} w namespace'ie zespołu (z katalogu \path{platform/tenant-base/rolebinding.yaml}). Świadomie wyłączono z niej:
+\begin{itemize}
+    \item zapis \ttb{networkpolicies}, \ttb{resourcequotas} i \ttb{limitranges} (zespół może je wyłącznie odczytywać, aby znać swoje ograniczenia, lecz nie może ich zdjąć),
+    \item operacje na \ttb{roles} i \ttb{rolebindings} (blokada eskalacji uprawnień),
+    \item tworzenie obiektów \ttb{DaemonSet} (które uruchamiałyby pody na każdym węźle, w tym dedykowanym dla innego zespołu) oraz jakichkolwiek zasobów klastrowych.
+\end{itemize}
+
+Rola \ttb{platform-admin} (\path{platform/rbac/platform-admin.yaml}) daje administratorom platformy uprawnienia do zarządzania namespace'ami, limitami, politykami sieciowymi, etykietami i taintami węzłów (\ttb{patch nodes}) oraz politykami Kyverno, lecz nie przyznaje uprawnienia \ttb{cluster-admin} ani dostępu do obiektów \ttb{Secret} czy \ttb{pods/exec} zespołów.
 
 \subsection{Limity zasobów (ResourceQuota i LimitRange)}
 \label{subsec:limity-zasobow}
 
+Ochronę przed efektem \emph{noisy neighbor} zapewniają dwa mechanizmy z szablonu \path{platform/tenant-base/}, nakładane automatycznie na każdy namespace zespołu:
+\begin{itemize}
+    \item \textbf{\ttb{ResourceQuota} (\ttb{team-quota})} --- ogranicza sumaryczne zużycie zasobów w przestrzeni nazw zespołu oraz uniemożliwia samodzielne wystawianie usług na zewnątrz klastra (dopuszczalny jest wyłącznie ingress platformy).
+    \item \textbf{\ttb{LimitRange} (\ttb{team-limits})} --- wstrzykuje domyślne wartości \emph{requests} i \emph{limits} kontenerom, które ich nie zadeklarowały, oraz nakłada górny limit na pojedynczy kontener.
+\end{itemize}
+
+Szczegółowe wartości limitów zestawiono w tabeli~\ref{tab:limity-zasobow}.
+
+\begin{table}[htbp]
+\centering
+\caption{Limity zasobów przypisane do każdego namespace'u zespołu}
+\label{tab:limity-zasobow}
+\linespread{1.05}\selectfont
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{l|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Obiekt} & \textbf{Parametr} & \textbf{Wartość} \\
+\midrule
+\ttb{ResourceQuota} & \ttb{requests.cpu} / \ttb{requests.memory} & \ttb{2} / \ttb{2Gi} \\
+\ttb{ResourceQuota} & \ttb{limits.cpu} / \ttb{limits.memory} & \ttb{4} / \ttb{4Gi} \\
+\ttb{ResourceQuota} & \ttb{pods} / \ttb{services} & \ttb{20} / \ttb{10} \\
+\ttb{ResourceQuota} & \ttb{persistentvolumeclaims} / \ttb{requests.storage} & \ttb{5} / \ttb{10Gi} \\
+\ttb{ResourceQuota} & \ttb{services.loadbalancers} / \ttb{services.nodeports} & \ttb{0} / \ttb{0} \\
+\midrule
+\ttb{LimitRange} & \ttb{defaultRequest} (CPU / pamięć) & \ttb{100m} / \ttb{128Mi} \\
+\ttb{LimitRange} & \ttb{default} limit (CPU / pamięć) & \ttb{500m} / \ttb{512Mi} \\
+\ttb{LimitRange} & \ttb{max} na kontener (CPU / pamięć) & \ttb{1} / \ttb{1Gi} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
 \subsection{Izolacja sieciowa (NetworkPolicy)}
 \label{subsec:network-policy}
+
+W Kubernetes domyślnie wszystkie pody w klastrze mogą komunikować się ze sobą bez ograniczeń, również pomiędzy różnymi namespace'ami. W pliku \path{platform/tenant-base/network-policies.yaml} zastosowano model \emph{default-deny} z jawną listą dozwolonych wyjątków (białą listą):
+\begin{enumerate}
+    \item \textbf{\ttb{default-deny-all}} --- blokuje cały ruch przychodzący (\ttb{Ingress}) i wychodzący (\ttb{Egress}) dla wszystkich podów w namespace'ie zespołu.
+    \item \textbf{\ttb{allow-dns}} --- zezwala na ruch wychodzący UDP/TCP na porcie~53 wyłącznie do podów \ttb{k8s-app: kube-dns} w namespace'ie \ttb{kube-system}, dzięki czemu rozwiązywanie nazw usług działa mimo domyślnej blokady.
+    \item \textbf{\ttb{allow-same-namespace}} --- umożliwia swobodną komunikację \ttb{Ingress} i \ttb{Egress} między podami należącymi do tego samego zespołu.
+    \item \textbf{\ttb{allow-from-ingress}} --- dopuszcza ruch przychodzący z kontrolera ingress platformy (\ttb{app.kubernetes.io/name: traefik} w \ttb{kube-system}), stanowiącego jedyny kontrolowany punkt wejścia ruchu z zewnątrz.
+\end{enumerate}
+
+Takie zestawienie reguł sprawia, że pody zespołu \ttb{team-a} nie mogą połączyć się z usługami zespołu \ttb{team-b} ani nawiązywać dowolnych połączeń do internetu, a jednocześnie zachowują pełną komunikację wewnętrzną oraz dostęp do DNS.
 
 \subsection{Pod Security Admission i polityki Kyverno}
 \label{subsec:psa-kyverno}
 
+Bezpieczeństwo samych podów jest wymuszane dwuwarstwowo:
+\begin{itemize}
+    \item \textbf{Pod Security Admission (PSA)} --- na namespace'ach \ttb{team-a} i \ttb{team-b} (nakładki Kustomize w \path{platform/tenants/}) ustawiono etykiety wymuszające najbardziej restrykcyjny profil \ttb{restricted} w trybach \ttb{enforce}, \ttb{audit} oraz \ttb{warn} (\ttb{enforce-version: latest}). Odrzuca on m.in. pody w trybie \ttb{privileged}, uruchamiane jako \ttb{root}, z \ttb{hostNetwork} lub nieusuwające uprawnień Linux (\emph{capabilities}).
+    \item \textbf{Kyverno (\ttb{ClusterPolicy})} --- uzupełnia PSA o wymagania niestandardowe, które wykraczają poza wbudowane profile Kubernetes. W katalogu \path{platform/kyverno/} zdefiniowano dwie polityki działające na namespace'ach z etykietą \ttb{role: tenant}:
+    \begin{itemize}
+        \item \ttb{disallow-latest-tag} --- wymusza jawny tag obrazu inny niż \ttb{latest} dla wszystkich kontenerów (\ttb{containers}, \ttb{initContainers}, \ttb{ephemeralContainers}), stosując wzorzec \ttb{*:*} \ttb{\& !*:latest} w trybie \ttb{Enforce}.
+        \item \ttb{team-b-dedicated-nodes} --- składa się z trzech reguł: mutujących \ttb{pin-team-b-to-dedicated-node} (dopisuje \ttb{nodeSelector: dedicated=team-b}) i \ttb{add-team-b-toleration} (dopisuje tolerancję taintu przez JSON~Patch \ttb{/spec/tolerations/-}) oraz walidującej \ttb{block-foreign-toleration}, która odrzuca pody z innych namespace'ów zespołów próbujące ręcznie dodać tolerancję lub \ttb{nodeSelector} dla węzła \ttb{team-b}.
+    \end{itemize}
+\end{itemize}
+
+Fragment polityki \ttb{disallow-latest-tag} pokazano na listingu~\ref{lst:disallow-latest}.
+
+\begin{lstlisting}[caption={Reguła Kyverno zakazująca tagu \ttb{latest} w namespace'ach zespołów},label={lst:disallow-latest},basicstyle=\linespread{0.9}\footnotesize\ttfamily,literate={ć}{{\'c}}1 {ż}{{\.z}}1]
+rules:
+  - name: require-explicit-tag
+    match:
+      any:
+        - resources:
+            kinds: ["Pod"]
+            namespaceSelector:
+              matchLabels:
+                role: tenant
+    validate:
+      failureAction: Enforce
+      message: "Obraz musi mieć jawny tag inny niż latest."
+      foreach:
+        - list: "request.object.spec.[containers, initContainers, ephemeralContainers][]"
+          pattern:
+            image: "*:* & !*:latest"
+\end{lstlisting}
+
 \subsection{Szyfrowanie sekretów i audyt API servera}
 \label{subsec:szyfrowanie-audyt}
+
+Domyślnie obiekty \ttb{Secret} w Kubernetes są przechowywane w bazie danych klastra jedynie w postaci zakodowanej w base64. W wariancie \ttb{k3s} włączono ich szyfrowanie w spoczynku (\emph{encryption at rest}) za pomocą opcji \ttb{secrets-encryption: true} w pliku \path{cluster/k3s-server-config.yaml} (oraz flagi \ttb{--secrets-encryption} w \path{cluster/setup-k3d.sh}). W wariancie \ttb{Talos Linux} szyfrowanie sekretów jest włączone domyślnie.
+
+Do zapewnienia rozliczalności operacji służy polityka audytu zdefiniowana w pliku \path{cluster/audit-policy.yaml} i współdzielona przez oba warianty klastra. Pomija ona etap \ttb{RequestReceived} (aby uniknąć duplikacji wpisów) oraz szum systemowy (\ttb{kube-proxy}, \ttb{system:nodes}, sondy \ttb{/healthz*}), a pozostałe zdarzenia rejestruje z następującą szczegółowością:
+\begin{itemize}
+    \item poziom \ttb{Metadata} dla obiektów \ttb{secrets} i \ttb{configmaps} --- zapisywany jest fakt i podmiot dostępu, nigdy jednak treść sekretów,
+    \item poziom \ttb{Request} dla operacji zapisu (\ttb{create}, \ttb{update}, \ttb{patch}, \ttb{delete}) na obiektach \ttb{rbac.authorization.k8s.io}, \ttb{networkpolicies}, \ttb{namespaces}, \ttb{resourcequotas}, \ttb{limitranges} oraz \ttb{kyverno.io} --- pełna treść zmiany pozwala wykryć m.in. ewentualne nadanie sobie roli \ttb{team-developer} przez administratora platformy,
+    \item poziom \ttb{Metadata} dla operacji \ttb{pods/exec}, \ttb{pods/attach} oraz \ttb{pods/portforward}, a także jako reguła domyślna dla pozostałych żądań.
+\end{itemize}
+
+W wariancie \ttb{k3s} logi zapisywane są do \path{/var/log/k3s-audit.log} z rotacją (maksymalnie 7~dni, 3~kopie zapasowe, 50~MB na plik), a w \ttb{Talos Linux} do \path{/var/log/audit/kube/kube-apiserver.log}. Skrypt \path{cluster/audit-log.sh} automatycznie rozpoznaje uruchomiony klaster i ujednolica odczyt logów na potrzeby komend \ttb{make audit} i \ttb{make evidence}.
 
 % =============================================================================
 \section{Wyniki testów i porównanie modeli podziału}
