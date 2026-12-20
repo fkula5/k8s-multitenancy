@@ -14,6 +14,9 @@ LABEL=${1:-$(date +%Y%m%d-%H%M%S)}
 mkdir -p results
 OUT="results/$LABEL.txt"
 
+# Bez konwersji ścieżek (np. /dev/null) w Git Bash / MSYS2 na Windows.
+export MSYS_NO_PATHCONV=1
+
 AS_A=(--as=anna --as-group=team-a-devs)
 AS_ADMIN=(--as=magdalena --as-group=platform-admins)
 ROWS=()
@@ -148,14 +151,15 @@ EOF
 kubectl wait --for=condition=Ready pod/netclient -n team-a --timeout=120s >/dev/null
 kubectl wait --for=condition=Ready pod/netclient pod/web -n team-b --timeout=120s >/dev/null
 
-# CNI (Calico) programuje politykę sieciową dla nowego poda z opóźnieniem
-# rzędu kilkunastu sekund. Czekamy, aż DNS zacznie działać, żeby test
-# nie mierzył tego opóźnienia zamiast izolacji.
+# CNI (Calico, kube-router) programuje politykę sieciową dla nowego poda z
+# opóźnieniem rzędu kilkunastu sekund. Czekamy, aż DNS zacznie działać, i
+# dajemy kontrolerowi chwilę na dopisanie reguł default-deny-all (w kube-router
+# DNS działa jeszcze przed zablokowaniem pozostałego ruchu).
 for _ in $(seq 1 30); do
   kubectl exec -n team-a netclient -- nslookup -timeout=2 kubernetes.default.svc.cluster.local >/dev/null 2>&1 && break
   sleep 2
 done
-sleep 3
+sleep 15
 
 http() { # namespace klienta, URL
   if kubectl exec -n "$1" netclient -- wget -q -T 3 -O /dev/null "$2" >/dev/null 2>&1; then
