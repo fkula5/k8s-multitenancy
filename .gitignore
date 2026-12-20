@@ -1,5 +1,6 @@
 # Dane uwierzytelniające: nigdy do repozytorium
 kubeconfig
+talosconfig
 *.kubeconfig
 users/*.key
 users/*.crt

@@ -1,0 +1,9 @@
+# Łatka konfiguracji maszyn Talos: bez domyślnego CNI (Flannel nie egzekwuje
+# NetworkPolicy), Calico instaluje setup-talos.sh. Zakres podów zgodny z
+# domyślnym zakresem Calico.
+cluster:
+  network:
+    cni:
+      name: none
+    podSubnets:
+      - 192.168.0.0/16

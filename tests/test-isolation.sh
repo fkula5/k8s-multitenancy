@@ -102,14 +102,15 @@ record ADMISSION "A: kontener z 2Gi pamięci (max 1Gi)"   denied  "$(pod t-mem b
 record PODZIAŁ   "A: pod z tolerancją węzła team-b"      denied  "$(pod t-tol busybox:1.36 toleration | admit team-a)"
 
 # --- 3. Sieć: prawdziwe pody ---------------------------------------------------
-cleanup() {
-  kubectl delete pod netclient -n team-a --ignore-not-found --wait=false >/dev/null 2>&1
-  kubectl delete pod netclient web -n team-b --ignore-not-found --wait=false >/dev/null 2>&1
+cleanup() { # $1: --wait=true (przed testem) albo --wait=false (przy wyjściu)
+  kubectl delete pod netclient -n team-a --ignore-not-found --grace-period=1 "$1" >/dev/null 2>&1
+  kubectl delete pod netclient web -n team-b --ignore-not-found --grace-period=1 "$1" >/dev/null 2>&1
   kubectl delete service web -n team-b --ignore-not-found >/dev/null 2>&1
 }
-trap cleanup EXIT
-cleanup
-sleep 2
+trap 'cleanup --wait=false' EXIT
+# Pody z poprzedniego przebiegu muszą zniknąć, zanim utworzymy nowe o tych
+# samych nazwach; inaczej manifest trafia do umierającego poda.
+cleanup --wait=true
 
 pod netclient | kubectl apply -n team-a -f - >/dev/null
 pod netclient | kubectl apply -n team-b -f - >/dev/null

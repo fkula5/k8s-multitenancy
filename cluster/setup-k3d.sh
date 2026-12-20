@@ -14,6 +14,7 @@ DEDICATED_NODE=k3d-$NAME-agent-1
 
 if k3d cluster list "$NAME" >/dev/null 2>&1; then
   echo "Klaster $NAME już istnieje, pomijam tworzenie"
+  k3d cluster start "$NAME" --wait
 else
   k3d cluster create "$NAME" \
     --servers 1 --agents 2 --no-lb --wait \

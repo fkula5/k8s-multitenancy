@@ -1,10 +1,11 @@
 export KUBECONFIG ?= $(CURDIR)/kubeconfig
 
-.PHONY: help cluster cluster-multipass kyverno naive secure test-before test-after users audit destroy
+.PHONY: help cluster cluster-multipass cluster-talos kyverno naive secure test-before test-after users audit evidence destroy
 
 help:
 	@echo "make cluster      - k3s w Dockerze (k3d): serwer + 2 agenty"
 	@echo "make cluster-multipass - k3s na 3 maszynach Multipass (zamiast k3d)"
+	@echo "make cluster-talos - Talos Linux w Dockerze + Calico (cel 4)"
 	@echo "make kyverno      - instalacja silnika Kyverno (Helm)"
 	@echo "make naive        - scenariusz 'przed': namespace'y + rola edit"
 	@echo "make test-before  - testy izolacji na scenariuszu naiwnym"
@@ -12,6 +13,7 @@ help:
 	@echo "make test-after   - testy izolacji po zabezpieczeniach"
 	@echo "make users        - certyfikaty i kubeconfigi dla anna, bartek, magdalena"
 	@echo "make audit        - ostatnie wpisy audit logu z odmowami"
+	@echo "make evidence     - dowody: odmowy z audit logu, raporty Kyverno -> results/dowody-*"
 	@echo "make destroy      - usunięcie klastra (k3d lub Multipass)"
 
 cluster:
@@ -19,6 +21,9 @@ cluster:
 
 cluster-multipass:
 	cluster/setup-k3s.sh
+
+cluster-talos:
+	cluster/setup-talos.sh
 
 kyverno:
 	cluster/install-kyverno.sh
@@ -45,8 +50,12 @@ users:
 	users/create-user.sh magdalena platform-admins
 
 audit:
-	docker exec k3d-k3s-multitenancy-server-0 grep '"code":403' /var/log/k3s-audit.log | tail -n 20
+	cluster/audit-log.sh | grep -E '"code":403|admission webhook .* denied the request' | tail -n 20
+
+evidence:
+	tests/collect-evidence.sh $(or $(LABEL),$(shell date +%Y%m%d-%H%M%S))
 
 destroy:
 	cluster/destroy-k3d.sh || true
+	cluster/destroy-talos.sh || true
 	cluster/destroy-k3s.sh
