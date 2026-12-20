@@ -3,6 +3,8 @@
 # Rozpoznaje wariant: k3d, Talos albo Multipass.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Bez konwersji ścieżek (np. /var/log w docker exec) w Git Bash / MSYS2 na Windows.
+export MSYS_NO_PATHCONV=1
 
 running() { [[ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" == true ]]; }
 

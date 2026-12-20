@@ -23,6 +23,7 @@ make test-before    # wyniki -> results/przed.txt
 make secure         # zabezpieczenia
 make test-after     # wyniki -> results/po.txt
 make evidence LABEL=k3s   # dowody: odmowy 403 z audit logu, raporty Kyverno -> results/dowody-k3s/
+make demo           # pokaz krok po kroku do zrzutów ekranu (Enter = następny krok)
 
 make users          # opcjonalnie: prawdziwi użytkownicy z certyfikatami
 make destroy
@@ -41,7 +42,7 @@ Talos (cel 4): zamiast `make cluster` uruchomić `make cluster-talos`, dalej te 
 | `platform/kyverno/` | zakaz tagu `latest`, przypięcie `team-b` do dedykowanego węzła |
 | `scenarios/` | konfiguracja naiwna do porównania |
 | `users/` | tworzenie użytkowników przez CertificateSigningRequest API |
-| `tests/` | `test-isolation.sh`: RBAC, admission, sieć, podział na węzły; `collect-evidence.sh`: dowody do sprawozdania |
+| `tests/` | `test-isolation.sh`: RBAC, admission, sieć, podział na węzły; `collect-evidence.sh`: dowody do sprawozdania; `demo.sh`: pokaz do zrzutów ekranu |
 | `docs/` | sprawozdanie |
 
 ## Model użytkowników
@@ -79,7 +80,7 @@ Cele uporządkowane według priorytetu. Prowadzący wymaga 2–4 celów; projekt
 
 **Warunki wspólne**
 - [x] Od zera do zielonych testów da się dojść samymi komendami z README: sprawdzone na czystym klonie z GitHuba (2026-12-20, komputer Filipa; przed 15/12, po 27/0, `make users` działa).
-- [ ] To samo na komputerze Jakuba.
+- [x] To samo na komputerze Jakuba (2026-12-20, Windows z Git Bash; po poprawkach w `test-isolation.sh`: wyścig kube-router, ścieżki MSYS2).
 - [x] Sprawozdanie ma treść we wszystkich rozdziałach i zawiera wyniki „przed" i „po".
 - [x] Ograniczenia opisane (rozdz. 7): wspólne jądro, OIDC, chmura publiczna, ograniczenia środowiska testowego (Docker na WSL2).
 - [x] Wszystko zacommitowane i wypchnięte na `main` (repozytorium publiczne).

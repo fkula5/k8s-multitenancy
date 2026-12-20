@@ -9,6 +9,8 @@
 # Użycie: tests/collect-evidence.sh [znacznik]   (np. k3s / talos)
 set -euo pipefail
 cd "$(dirname "$0")/.." || exit 1
+# Bez konwersji ścieżek (np. /var/log w docker exec) w Git Bash / MSYS2 na Windows.
+export MSYS_NO_PATHCONV=1
 
 LABEL=${1:-$(date +%Y%m%d-%H%M%S)}
 OUT="results/dowody-$LABEL"
@@ -45,6 +47,9 @@ for line in open(sys.argv[1]):
     ref = e.get("objectRef", {})
     imp = e.get("impersonatedUser", {})
     user = imp.get("username") or e.get("user", {}).get("username", "?")
+    # Konta systemowe (np. kontrolery przy tworzeniu namespace'ów) to szum.
+    if user.startswith("system:"):
+        continue
     res = ref.get("resource", "?") + ("/" + ref["subresource"] if ref.get("subresource") else "")
     rows[(user, e.get("verb", "?"), res, ref.get("namespace", "-"))] += 1
 print(f"{'UŻYTKOWNIK':<12} {'OPERACJA':<8} {'ZASÓB':<28} {'NAMESPACE':<10} LICZBA")
@@ -56,9 +61,13 @@ print(f"\nRazem odmów: {sum(rows.values())}")
 reasons = collections.Counter()
 for line in open(sys.argv[1]):
     try:
-        msg = json.loads(line).get("responseStatus", {}).get("message", "")
+        e = json.loads(line)
     except ValueError:
         continue
+    imp = e.get("impersonatedUser", {})
+    if (imp.get("username") or e.get("user", {}).get("username", "")).startswith("system:"):
+        continue
+    msg = e.get("responseStatus", {}).get("message", "")
     if "kyverno" in msg.lower() or "admission webhook" in msg:
         why = "Kyverno: " + ("tag latest" if "latest" in msg else "węzeł team-b" if "team-b" in msg else "inna polityka")
     elif "violates PodSecurity" in msg:

@@ -1,6 +1,6 @@
 export KUBECONFIG ?= $(CURDIR)/kubeconfig
 
-.PHONY: help cluster cluster-multipass cluster-talos kyverno naive secure test-before test-after users audit evidence destroy
+.PHONY: help cluster cluster-multipass cluster-talos kyverno naive secure test-before test-after users audit evidence demo destroy
 
 help:
 	@echo "make cluster      - k3s w Dockerze (k3d): serwer + 2 agenty"
@@ -14,6 +14,7 @@ help:
 	@echo "make users        - certyfikaty i kubeconfigi dla anna, bartek, magdalena"
 	@echo "make audit        - ostatnie wpisy audit logu z odmowami"
 	@echo "make evidence     - dowody: odmowy z audit logu, raporty Kyverno -> results/dowody-*"
+	@echo "make demo         - pokaz izolacji krok po kroku (do zrzutów ekranu)"
 	@echo "make destroy      - usunięcie klastra (k3d lub Multipass)"
 
 cluster:
@@ -54,6 +55,9 @@ audit:
 
 evidence:
 	tests/collect-evidence.sh $(or $(LABEL),$(shell date +%Y%m%d-%H%M%S))
+
+demo:
+	tests/demo.sh
 
 destroy:
 	cluster/destroy-k3d.sh || true
