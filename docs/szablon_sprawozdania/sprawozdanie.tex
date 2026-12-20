@@ -42,18 +42,18 @@ Odbiorcami projektowanego rozwiązania są dwa rodzaje użytkowników: zespoły 
 \subsection{Zakres projektu}
 \label{subsec:zakres}
 
-Przedmiotem projektu jest przygotowanie, zabezpieczenie oraz weryfikacja wielozespołowego klastra Kubernetes opartego na lekkiej dystrybucji \ttb{k3s}. W zakres prac wchodzą:
+Przedmiotem projektu jest przygotowanie, zabezpieczenie oraz weryfikacja wielozespołowego klastra Kubernetes w dwóch wariantach wdrożeniowych: na lekkiej dystrybucji \ttb{k3s} (wariant podstawowy) oraz na niezmiennym systemie \ttb{Talos Linux} (drugie wdrożenie, korzystające z tych samych manifestów z katalogu \path{platform/}). W zakres prac wchodzą:
 \begin{itemize}
-    \item uruchomienie lokalnego klastra \ttb{k3s} (1 węzeł serwera oraz 2 węzły agentów) z podziałem na przestrzenie nazw \ttb{team-a}, \ttb{team-b} oraz \ttb{platform},
+    \item uruchomienie lokalnego klastra trzywęzłowego (1 węzeł sterujący oraz 2 węzły robocze) w wariancie \ttb{k3s} (domyślnie przez \ttb{k3d} w Dockerze, opcjonalnie na \ttb{Multipass}) oraz w wariancie \ttb{Talos Linux} (z CNI \ttb{Calico}), z podziałem na przestrzenie nazw \ttb{team-a}, \ttb{team-b} oraz \ttb{platform},
     \item konfiguracja wbudowanych mechanizmów izolacji i kontroli dostępu: RBAC, \ttb{ResourceQuota}, \ttb{LimitRange}, \ttb{NetworkPolicy} (model \emph{default-deny} z wyjątkami) oraz Pod Security Admission w profilu \ttb{restricted},
     \item wdrożenie silnika polityk Kyverno wraz z regułami jako kod uzupełniającymi Pod Security (zakaz używania tagu obrazu \ttb{latest}, wymuszanie kierowania podów zespołu \ttb{team-b} na dedykowany węzeł oraz blokowanie ręcznych tolerancji tego węzła przez inne zespoły),
     \item włączenie szyfrowania sekretów w bazie danych klastra oraz rejestrowania zdarzeń w logu audytowym API servera,
-    \item przygotowanie zautomatyzowanego skryptu testów izolacji porównującego konfigurację naiwną (,,przed'') z konfiguracją zabezpieczoną (,,po'') w postaci powtarzalnych wyników PASS/FAIL,
+    \item przygotowanie zautomatyzowanego skryptu testów izolacji porównującego konfigurację naiwną (,,przed'') z konfiguracją zabezpieczoną (,,po'') w postaci powtarzalnych wyników PASS/FAIL oraz skryptu zbierającego dowody z logu audytowego i raportów Kyverno,
     \item określenie podziału uprawnień i odpowiedzialności między zespołami deweloperskimi a administratorami platformy,
-    \item analiza porównawcza modeli podziału klastra: namespace na zespół, dedykowane węzły oraz wirtualne klastry (\ttb{vcluster}).
+    \item analiza porównawcza modeli podziału klastra (namespace na zespół, dedykowane węzły oraz wirtualne klastry \ttb{vcluster}) oraz porównanie wdrożeń \ttb{k3s} i \ttb{Talos Linux}.
 \end{itemize}
 
-Poza zakresem implementacyjnym projektu pozostają świadomie: wdrożenie klastra w chmurze publicznej, wykorzystanie systemu operacyjnego Talos Linux dla węzłów, integracja z zewnętrznym dostawcą tożsamości (OIDC/IdP) oraz pełna ochrona przed ucieczką z kontenera na poziomie jądra systemu operacyjnego. Zagadnienia te są rozważane jedynie w części poświęconej ograniczeniom i dalszym rekomendacjom.
+Poza zakresem implementacyjnym projektu pozostają świadomie: wdrożenie klastra w chmurze publicznej, integracja z zewnętrznym dostawcą tożsamości (OIDC/IdP) oraz pełna ochrona przed ucieczką z kontenera na poziomie jądra systemu operacyjnego. Zagadnienia te są rozważane jedynie w części poświęconej ograniczeniom i dalszym rekomendacjom.
 
 \subsection{Cele projektu i sposób ich weryfikacji}
 \label{subsec:cele-weryfikacja}
@@ -64,18 +64,18 @@ Głównym celem projektu jest wykazanie, że w odpowiednio skonfigurowanym klast
 \centering
 \caption{Cele projektowe i sposób weryfikacji ich realizacji}
 \label{tab:cele-projektu}
-\renewcommand{\arraystretch}{1.25}
+\renewcommand{\arraystretch}{1.2}
 \begin{tabularx}{\textwidth}{c|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}X}
 \toprule
 \textbf{Priorytet} & \textbf{Cel projektowy} & \textbf{Sposób weryfikacji} \\
 \midrule
-1 & Przygotowanie klastra \ttb{k3s} z podziałem na namespace'y oraz warstwową izolacją (RBAC, \ttb{ResourceQuota}, \ttb{LimitRange}, \ttb{NetworkPolicy}, PSA, Kyverno). & Weryfikacja gotowości węzłów (\ttb{Ready}), poprawności zastosowanych manifestów oraz raportów polityk Kyverno (\ttb{policyreport}). \\
+1 & Izolacja zespołów na klastrze \ttb{k3s} (namespace'y, RBAC, \ttb{ResourceQuota}, \ttb{LimitRange}, \ttb{NetworkPolicy}, PSA, Kyverno). & 3 węzły \ttb{Ready}, testy ,,przed'' pokazujące braki samego RBAC, testy ,,po'' bez błędów (27/27 PASS) oraz dowody z audit logu i raportów Kyverno. \\
 \midrule
-2 & Praktyczne sprawdzenie izolacji między zespołami w obszarze uprawnień, polityk admission, sieci i podziału na węzły. & Uruchomienie skryptu testów izolacji dla wariantu naiwnego (,,przed'') oraz zabezpieczonego (,,po'') z tabelą wyników PASS/FAIL i analizą odmów HTTP~403 w logu audytowym. \\
+2 & Wyznaczenie granicy uprawnień i zadań między zespołami deweloperskimi a administratorami platformy. & Testy \ttb{kubectl auth can-i} dla roli \ttb{platform-admin} (zarządzanie izolacją bez odczytu sekretów zespołów) oraz macierz odpowiedzialności poparta manifestami i testami. \\
 \midrule
-3 & Wyznaczenie granicy uprawnień i zadań między zespołami deweloperskimi a administratorami platformy. & Sprawdzenie uprawnień roli \ttb{platform-admin} poleceniami \ttb{kubectl auth can-i} (zarządzanie izolacją bez odczytu sekretów zespołów) oraz opracowanie macierzy odpowiedzialności. \\
+3 & Porównanie modeli podziału klastra: namespace na zespół, dedykowane węzły oraz \ttb{vcluster}. & Test przypisania podów zespołu \ttb{team-b} do dedykowanego węzła oraz zestawienie porównawcze wariantów pod względem izolacji, złożoności i kosztów. \\
 \midrule
-4 & Porównanie modeli podziału klastra: namespace na zespół, dedykowane węzły oraz \ttb{vcluster}. & Test przypisania podów zespołu \ttb{team-b} do dedykowanego węzła oraz zestawienie porównawcze wariantów pod względem izolacji, złożoności i kosztów. \\
+4 & Wdrożenie platformy na \ttb{Talos Linux} (z \ttb{Calico}) i porównanie jej z \ttb{k3s}. & Uruchomienie klastra \ttb{make cluster-talos}, przejście tych samych 27 testów izolacji bez zmian w \path{platform/} oraz porównanie obu systemów w sprawozdaniu. \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -125,15 +125,15 @@ Repozytorium ma charakter publiczny i nie zawiera rzeczywistych sekretów ani da
 \toprule
 \textbf{Katalog} & \textbf{Zawartość} \\
 \midrule
-\ttb{cluster/} & Skrypty instalacji i usuwania klastra \ttb{k3s} (szyfrowanie \ttb{Secrets}, polityka audytu) oraz instalacji silnika Kyverno. \\
+\ttb{cluster/} & Skrypty instalacji i usuwania \ttb{k3s} (\ttb{k3d} lub \ttb{Multipass}; szyfrowanie \ttb{Secrets}, polityka audytu) i \ttb{Talos Linux} (\path{setup-talos.sh}, łatki w \path{cluster/talos/}), instalacja Kyverno oraz odczyt audit logu (\path{audit-log.sh}). \\
 \ttb{platform/rbac/} & Definicje ról \ttb{team-developer} oraz \ttb{platform-admin}. \\
 \ttb{platform/tenant-base/} & Bazowy szablon tenanta: \ttb{RoleBinding}, \ttb{ResourceQuota}, \ttb{LimitRange}, \ttb{NetworkPolicy}. \\
 \ttb{platform/tenants/} & Nakładki Kustomize dla \ttb{team-a} i \ttb{team-b} (namespace, profil PSA \ttb{restricted}, grupa). \\
 \ttb{platform/kyverno/} & Polityki Kyverno: zakaz tagu \ttb{latest} oraz przypięcie \ttb{team-b} do dedykowanego węzła. \\
 \ttb{scenarios/} & Konfiguracja naiwna (,,przed'') do porównania z wariantem zabezpieczonym. \\
 \ttb{users/} & Skrypt tworzenia użytkowników przez CertificateSigningRequest API. \\
-\ttb{tests/} & Skrypt \ttb{test-isolation.sh} testujący RBAC, admission, sieć i podział na węzły. \\
-\ttb{docs/} & Konspekt oraz dokumentacja projektowa w \LaTeX\ (\ttb{szablon\_sprawozdania/}). \\
+\ttb{tests/} & Skrypt \path{test-isolation.sh} (RBAC, admission, sieć, podział na węzły) oraz \path{collect-evidence.sh} (zbieranie dowodów do sprawozdania). \\
+\ttb{docs/} & Konspekt oraz dokumentacja projektowa w \LaTeX\ (\path{szablon_sprawozdania/}). \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -145,16 +145,13 @@ Repozytorium ma charakter publiczny i nie zawiera rzeczywistych sekretów ani da
 \subsection{Przyjęte założenia środowiskowe}
 \label{subsec:zalozenia}
 
-Przyjęto, że środowisko projektowe musi być w pełni darmowe, powtarzalne i możliwe do uruchomienia lokalnie na komputerach zespołu, bez ponoszenia kosztów usług chmurowych. Do uruchomienia klastra wielowęzłowego wykorzystano maszyny wirtualne z systemem Ubuntu~24.04 zarządzane przez narzędzie \ttb{Multipass}. Minimalny zestaw wymagań lokalnych obejmuje również narzędzia \ttb{kubectl}, \ttb{helm}, \ttb{openssl} oraz \ttb{make}.
+Przyjęto, że środowisko projektowe musi być w pełni darmowe, powtarzalne i możliwe do uruchomienia lokalnie na komputerach zespołu, bez ponoszenia kosztów usług chmurowych. Minimalny zestaw narzędzi lokalnych obejmuje \ttb{Docker}, \ttb{kubectl}, \ttb{helm}, \ttb{openssl}, \ttb{make} oraz \ttb{python3}.
 
-Konfiguracja zasobów maszyn wirtualnych tworzonych w skrypcie \path{cluster/setup-k3s.sh} została dobrana tak, aby utrzymać rozsądne zużycie pamięci operacyjnej (łącznie ok. 7~GB RAM), a jednocześnie umożliwić testy izolacji na osobnych węzłach:
+W repozytorium utrzymywane są dwa warianty wdrożenia tej samej platformy (każdy złożony z 3 węzłów: warstwy sterującej, węzła współdzielonego oraz węzła dedykowanego dla \ttb{team-b} z etykietą \ttb{dedicated=team-b} i taintem \ttb{dedicated=team-b:NoSchedule}):
 \begin{itemize}
-    \item \ttb{k3s-server} --- 2~vCPU, 3~GB~RAM, 10~GB dysku (warstwa sterująca \emph{control plane}),
-    \item \ttb{k3s-agent-1} --- 2~vCPU, 2~GB~RAM, 10~GB dysku (węzeł roboczy współdzielony),
-    \item \ttb{k3s-agent-2} --- 2~vCPU, 2~GB~RAM, 10~GB dysku (węzeł dedykowany dla zespołu \ttb{team-b}, oznaczony etykietą \ttb{dedicated=team-b} oraz taintem \ttb{dedicated=team-b:NoSchedule}).
+    \item \textbf{k3s w Dockerze (\ttb{k3d}) --- wariant domyślny} (\ttb{make cluster}, skrypt \path{cluster/setup-k3d.sh}): szybkie uruchomienie klastra bez mapowania portów 80/443, z opcjami \ttb{--secrets-encryption} oraz logiem audytowym API servera. Jako alternatywa na maszynach wirtualnych z Ubuntu~24.04 dostępny jest skrypt \path{cluster/setup-k3s.sh} dla \ttb{Multipass} (\ttb{make cluster-multipass}, ok. 7~GB RAM: \ttb{k3s-server} 2~vCPU/3~GB oraz dwa agenty po 2~vCPU/2~GB).
+    \item \textbf{Talos Linux w Dockerze --- wariant drugi} (\ttb{make cluster-talos}, skrypt \path{cluster/setup-talos.sh}): klaster oparty na \ttb{talosctl} w wersji \ttb{v1.11.6} (pobieranym automatycznie do \path{~/bin}) z wyłączonym domyślnym Flannelem i doinstalowanym CNI \ttb{Calico v3.29.3}. Wersję przypięto do \ttb{v1.11.6}, ponieważ nowsze wydania (\ttb{v1.12+}) nie uruchamiają się na jądrze WSL2~6.6 z powodu błędu montowania \path{/etc} przez \ttb{overlayfs}. Ze względu na ograniczenie pamięci (7--8~GB RAM) oba klastry nie są uruchamiane jednocześnie.
 \end{itemize}
-
-Jako wariant awaryjny, w przypadku braku możliwości uruchomienia maszyn wirtualnych \ttb{Multipass} na danym stanowisku, przewidziano użycie \ttb{k3d} (\ttb{k3s} w kontenerach Docker) z ręcznym przeniesieniem ustawień z pliku \path{cluster/k3s-server-config.yaml}.
 
 Ponadto założono, że zautomatyzowane testy uprawnień i polityk admission korzystają z mechanizmu impersonacji Kubernetes (\ttb{--as} oraz \ttb{--as-group}), dzięki czemu nie wymagają zewnętrznego dostawcy tożsamości (IdP/OIDC). Pełny proces wydawania dostępów dla użytkowników końcowych z wykorzystaniem certyfikatów X.509 jest dodatkowo prezentowany przez skrypt \path{users/create-user.sh} oparty na CertificateSigningRequest API.
 
@@ -167,13 +164,18 @@ Dobór narzędzi podyktowany był trzema kryteriami: darmowym i lokalnym działa
 \centering
 \caption{Stos technologiczny wykorzystany w projekcie}
 \label{tab:stos-technologiczny}
+\footnotesize
 \linespread{1.0}\selectfont
-\renewcommand{\arraystretch}{1.08}
-\begin{tabularx}{\textwidth}{l|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}X}
+\renewcommand{\arraystretch}{1.04}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.7cm}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}X}
 \toprule
 \textbf{Warstwa} & \textbf{Technologia} & \textbf{Uzasadnienie wyboru} \\
 \midrule
-Klaster & \ttb{k3s} (1 serwer + 2 agenty na \ttb{Multipass}; awaryjnie \ttb{k3d}) & Lekka, certyfikowana dystrybucja Kubernetes z wbudowanym CNI, kontrolerem \ttb{NetworkPolicy} (\ttb{kube-router}) i obsługą wolumenów. Wiele węzłów umożliwia test dedykowanego węzła. \\
+Klaster (wariant 1) & \ttb{k3s} (domyślnie \ttb{k3d}; alternatywnie \ttb{Multipass}) & Lekka, certyfikowana dystrybucja Kubernetes z wbudowanym CNI, kontrolerem \ttb{NetworkPolicy} (\ttb{kube-router}) i obsługą wolumenów. \\
+\midrule
+Klaster (wariant 2) & \ttb{Talos Linux v1.11.6} (\ttb{talosctl} + Docker) & Niezmienny system węzłów bez SSH i powłoki; zarządzanie wyłącznie przez API, domyślne szyfrowanie \ttb{Secrets} i PSA \ttb{baseline}. \\
+\midrule
+CNI i sieć & \ttb{kube-router} (\ttb{k3s}) / \ttb{Calico v3.29.3} (\ttb{Talos}) & Egzekwowanie reguł \ttb{NetworkPolicy}; w Talosie domyślny Flannel jest wyłączony (\ttb{cni: none}), ponieważ nie obsługuje polityk sieciowych. \\
 \midrule
 Dostęp do klastra & \ttb{kubectl}, certyfikaty X.509 (CSR API), impersonacja (\ttb{--as}) & Odwzorowanie osobnych użytkowników i grup bez konieczności wdrażania zewnętrznego serwera IdP. \\
 \midrule
@@ -181,23 +183,21 @@ Uprawnienia & RBAC (\ttb{Role}, \ttb{RoleBinding}, \ttb{ClusterRole}) & Natywny 
 \midrule
 Limity zasobów & \ttb{ResourceQuota}, \ttb{LimitRange} & Wbudowana ochrona przed efektem \emph{noisy neighbor} oraz wymuszanie domyślnych i maksymalnych limitów kontenerów. \\
 \midrule
-Izolacja sieciowa & \ttb{NetworkPolicy} (\emph{default-deny} + wyjątki) & Egzekwowana bezpośrednio przez wbudowany w \ttb{k3s} kontroler polityk sieciowych (\ttb{kube-router}). \\
+Polityki jako kod & Kyverno v1.19.2 (chart Helm 3.9.2) & Rozszerza PSA o reguły niestandardowe; wersja przypięta, ponieważ od v1.20 polityki \ttb{kyverno.io/v1 ClusterPolicy} nie są już wykonywane. \\
 \midrule
-Polityki jako kod & Kyverno (instalowane przez Helm) & Rozszerza możliwości Pod Security Admission o reguły niestandardowe (zakaz tagu \ttb{latest}, wymuszanie \ttb{nodeSelector} i blokada tolerancji). \\
+Szablony manifestów & Kustomize & Pozwala współdzielić bazową konfigurację izolacji (\path{platform/tenant-base/}) pomiędzy zespołami i oboma klastrami. \\
 \midrule
-Szablony manifestów & Kustomize & Pozwala współdzielić bazową konfigurację izolacji (\path{platform/tenant-base/}) pomiędzy zespołami bez duplikacji plików YAML. \\
-\midrule
-Testy izolacji & Skrypt Bash, \ttb{kubectl auth can-i}, \ttb{wget}/\ttb{nslookup} z podów & Powtarzalna weryfikacja stanu ,,przed'' i ,,po'' z czytelną tabelą wyników PASS/FAIL. \\
+Testy i dowody & Skrypty Bash (\path{test-isolation.sh}, \path{collect-evidence.sh}), \ttb{audit-log.sh} & Powtarzalna weryfikacja stanu ,,przed'' i ,,po'' (PASS/FAIL) oraz zbieranie dowodów z audit logu i raportów Kyverno. \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
 Najważniejsze decyzje projektowe obejmują:
 \begin{itemize}
-    \item \textbf{Wybór \ttb{k3s} z włączonymi opcjami utwardzania od startu} --- plik \ttb{cluster/k3s-server-config.yaml} wymusza szyfrowanie obiektów \ttb{Secret} w bazie danych klastra (\ttb{secrets-encryption: true}), ograniczenie praw dostępu do pliku \ttb{kubeconfig} (\ttb{write-kubeconfig-mode: "0600"}) oraz rejestrowanie zdarzeń w logu audytowym API servera.
-    \item \textbf{Pozostawienie domyślnego CNI z \ttb{kube-router}} --- zapewnia egzekwowanie reguł \ttb{NetworkPolicy} od razu po instalacji klastra, bez dodatkowej złożoności związanej z wdrażaniem Calico lub Cilium.
-    \item \textbf{Połączenie Pod Security Admission z Kyverno} --- natywne PSA skutecznie blokuje najbardziej niebezpieczne konfiguracje podów (tryb \ttb{restricted}), natomiast Kyverno pozwala wyrazić specyficzne wymagania platformy w postaci polityk jako kod.
-    \item \textbf{Wykorzystanie Kustomize dla tenantów} --- wspólne zabezpieczenia każdego zespołu znajdują się w jednym miejscu (\ttb{platform/tenant-base/}), a katalogi \ttb{team-a} i \ttb{team-b} definiują jedynie różnice (nazwę namespace'u, etykiety PSA oraz docelową grupę RBAC).
+    \item \textbf{Utwardzenie klastra od momentu instalacji} --- w wariancie \ttb{k3s} (\path{cluster/k3s-server-config.yaml} oraz \path{cluster/setup-k3d.sh}) włączane jest szyfrowanie obiektów \ttb{Secret} (\ttb{secrets-encryption}), ograniczenie uprawnień do \ttb{kubeconfig} (\ttb{0600}) oraz log audytowy API servera. W Talosie szyfrowanie \ttb{Secrets} jest aktywne domyślnie, a ta sama polityka audytu (\path{cluster/audit-policy.yaml}) jest wstrzykiwana jako łatka konfiguracji maszyn.
+    \item \textbf{CNI egzekwujące \ttb{NetworkPolicy} w obu wariantach} --- w \ttb{k3s} wykorzystano wbudowany kontroler \ttb{kube-router}, natomiast w \ttb{Talos Linux} wyłączono domyślnego Flannela i wdrożono \ttb{Calico}.
+    \item \textbf{Połączenie Pod Security Admission z przypiętym Kyverno} --- natywne PSA blokuje niebezpieczne konfiguracje podów (profil \ttb{restricted}), a Kyverno v1.19.2 realizuje niestandardowe polityki platformy (zakaz tagu \ttb{latest}, wymuszenie izolacji węzłowej \ttb{team-b}).
+    \item \textbf{Przenośność manifestów przez Kustomize} --- identyczny katalog \path{platform/} działa bez żadnych zmian na klastrze \ttb{k3s} oraz na klastrze \ttb{Talos Linux}, a ujednolicony skrypt \path{cluster/audit-log.sh} obsługuje odczyt audit logu z obu środowisk.
 \end{itemize}
 
 % =============================================================================
