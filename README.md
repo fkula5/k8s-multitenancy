@@ -1,18 +1,18 @@
 # Kubernetes jako platforma dla wielu zespołów
 
-Klaster kind (Kubernetes w Dockerze) z Calico, w którym zespoły `team-a` i `team-b` są od siebie odizolowane przez RBAC, ResourceQuota/LimitRange, NetworkPolicy, Pod Security Admission i polityki Kyverno. Skrypt testowy pokazuje izolację w dwóch wersjach: w naiwnej konfiguracji („przed") i po zabezpieczeniach („po").
+Klaster k3s, w którym zespoły `team-a` i `team-b` są od siebie odizolowane przez RBAC, ResourceQuota/LimitRange, NetworkPolicy, Pod Security Admission i polityki Kyverno. Skrypt testowy pokazuje izolację w dwóch wersjach: w naiwnej konfiguracji („przed") i po zabezpieczeniach („po").
 
 ## Wymagania
 
-- Docker, [kind](https://kind.sigs.k8s.io)
+- Docker i [k3d](https://k3d.io) (k3s w Dockerze, domyślnie), albo [Multipass](https://multipass.run) (`make cluster-multipass`, około 7 GB RAM)
 - `kubectl`, `helm`, `openssl`, `make`
 
-Klaster nie mapuje portów 80/443, więc nie koliduje z innymi klastrami kind na tej samej maszynie.
+Klaster k3d nie mapuje portów 80/443, więc nie koliduje z innymi klastrami w Dockerze. `cluster/setup-k3d.sh` dodaje `~/bin` do `PATH`.
 
 ## Uruchomienie
 
 ```bash
-make cluster        # kind + Calico: control-plane + 2 węzły, worker2 dedykowany dla team-b
+make cluster        # k3s w k3d: serwer + 2 agenty, agent-1 dedykowany dla team-b
 export KUBECONFIG=$PWD/kubeconfig
 make kyverno        # silnik Kyverno (bez polityk)
 
@@ -30,7 +30,7 @@ make destroy
 
 | Katalog | Zawartość |
 | --- | --- |
-| `cluster/` | klaster kind (Calico, audit log), Kyverno, usuwanie klastra |
+| `cluster/` | instalacja k3s (k3d lub Multipass; szyfrowanie Secrets, audit log), Kyverno, usuwanie klastra |
 | `platform/rbac/` | rola `team-developer` (zespół) i `platform-admin` (platforma, bez `cluster-admin`) |
 | `platform/tenant-base/` | szablon tenanta: RoleBinding, quota, LimitRange, NetworkPolicy |
 | `platform/tenants/` | nakładki kustomize dla `team-a` i `team-b` (namespace, PSA `restricted`, grupa) |
@@ -50,20 +50,65 @@ make destroy
 
 Testy używają impersonacji (`--as`, `--as-group`), więc certyfikaty nie są do nich potrzebne. `make users` służy do pokazania pełnego procesu nadawania dostępu.
 
+## Definition of Done
+
+Cele uporządkowane według priorytetu. Prowadzący wymaga 2–4 celów; projekt jest skończony, gdy każdy cel spełnia swoje kryteria i spełnione są warunki wspólne. Cele 1–3 odpowiadają tabeli celów w sprawozdaniu (`docs/szablon_sprawozdania/sprawozdanie.tex`), cel 4 to Talos.
+
+**Cel 1. Izolacja zespołów na k3s**
+- [x] `make cluster`, `make kyverno`: 3 węzły `Ready`, węzeł `team-b` z taintem `dedicated=team-b:NoSchedule`.
+- [x] `make test-before` pokazuje, że samo RBAC (rola `edit`) nie wystarcza: FAIL w admission, sieci i podziale na węzły.
+- [x] `make test-after`: 0 FAIL we wszystkich 27 testach (RBAC, admission, sieć, podział na węzły).
+- [ ] Odmowy HTTP 403 z audit logu (`make audit`) i `kubectl get policyreport -A` zebrane jako dowody.
+
+**Cel 2. Granica odpowiedzialności zespół vs platforma**
+- [x] Testy `kubectl auth can-i`: `platform-admin` zarządza izolacją, ale nie czyta Secrets zespołów.
+- [ ] Macierz odpowiedzialności w sprawozdaniu, każdy wiersz poparty testem albo manifestem z `platform/`.
+
+**Cel 3. Porównanie modeli podziału klastra**
+- [x] Model „dedykowane węzły" wdrożony i sprawdzony testem (pody `team-b` tylko na swoim węźle).
+- [ ] Zestawienie w sprawozdaniu: namespace na zespół, dedykowane węzły, vcluster. Dla każdego: co izoluje, czego nie, złożoność, koszt.
+
+**Cel 4. Wdrożenie platformy na Talos Linux i porównanie z k3s**
+- [ ] `make cluster-talos` stawia klaster Talos (control plane + 2 węzły, Calico, węzeł `team-b` z taintem) z repozytorium.
+- [ ] Te same manifesty z `platform/` bez zmian i `make test-after` na Talosie: 0 FAIL.
+- [ ] Zestawienie k3s vs Talos w sprawozdaniu: dostęp do węzła (SSH/powłoka), konfiguracja i jej dryf, aktualizacje, domyślne zabezpieczenia (PSA, szyfrowanie Secrets, audit log).
+
+**Warunki wspólne**
+- [ ] Od zera do zielonych testów da się dojść samymi komendami z README, na komputerze każdej osoby z zespołu.
+- [ ] Sprawozdanie ma treść we wszystkich rozdziałach i zawiera wyniki „przed" i „po".
+- [ ] Ograniczenia opisane: wspólne jądro, OIDC, chmura publiczna, ograniczenia środowiska testowego (Docker na WSL2).
+- [ ] Wszystko zacommitowane i wypchnięte na `main`.
+
 ## Plan wykonania
 
-1. **Klaster.** `make cluster`, `make kyverno`. Sprawdzić, że wszystkie 3 węzły są `Ready`, a `multitenancy-worker2` ma taint `dedicated=team-b:NoSchedule`.
-2. **Stan „przed".** `make naive`, `make test-before`. Oczekiwane: RBAC częściowo działa (rola `edit`), reszta testów kończy się FAIL. To pokazuje, że samo RBAC nie wystarcza.
-3. **Zabezpieczenia.** `make secure`, `make test-after`. Każdy FAIL to luka do wyjaśnienia lub naprawy.
-4. **Badanie podziałów.** Porównać izolację na poziomie namespace'u z dedykowanymi węzłami (`team-b`). Opcjonalnie dodać vcluster jako trzeci model i opisać, co każdy z nich chroni, a czego nie.
-5. **Dowody.** Wyniki z `results/`, odmowy z audit logu (`make audit`), `kubectl get policyreport -A` z Kyverno.
-6. **Sprawozdanie.** `docs/sprawozdanie.md`.
+Stan na 2026-12-20.
 
-## Do sprawdzenia przy pierwszym uruchomieniu
+| # | Krok | Stan |
+| --- | --- | --- |
+| 1 | **Klaster.** `make cluster`, `make kyverno`: 3 węzły `Ready`, `k3d-k3s-multitenancy-agent-1` z taintem `dedicated=team-b:NoSchedule`. | zrobione (k3d); Multipass nieprzetestowany |
+| 2 | **Stan „przed".** `make naive`, `make test-before`. Samo RBAC nie wystarcza. | zrobione: 15 PASS / 12 FAIL |
+| 3 | **Zabezpieczenia.** `make secure`, `make test-after`. | zrobione: 27 PASS / 0 FAIL |
+| 4 | **Badanie podziałów.** Namespace vs dedykowane węzły (`team-b`); opcjonalnie vcluster i osobny klaster. Co każdy model chroni, a czego nie. | do zrobienia: węzły dedykowane są wdrożone, brak opisu i porównania |
+| 5 | **Dowody.** `results/`, `make audit`, `kubectl get policyreport -A`. | częściowo: wyniki testów i audit log są, raportów Kyverno nie zebrano |
+| 6 | **Sprawozdanie.** `docs/sprawozdanie.md`. | do zrobienia: sam szkielet |
+| 7 | **Talos** jako drugie wdrożenie platformy (cel 4). | próba ręczna: działa, 27 PASS / 0 FAIL; brak skryptu w repo |
 
-Tych rzeczy nie dało się sprawdzić bez działającego klastra:
+## Do sprawdzenia
 
-- czy reguła `add-team-b-toleration` (JSON Patch `/spec/tolerations/-`) działa na tworzonych podach; jeśli nie, przepisać ją na `foreach`,
-- `allow-from-ingress` zakłada Traefika w `kube-system`, którego kind nie ma; przy ingress-nginx trzeba zmienić selektor,
-- czy `nslookup` z busyboxa wraca szybko; jeśli test DNS jest niestabilny, użyć obrazu z `dig`,
-- czy podpisywanie CSR działa na klastrze kind (`make users`).
+Sprawdzone na k3d: reguła `add-team-b-toleration` działa, test DNS jest stabilny po oczekiwaniu na zaprogramowanie polityk sieciowych (kilkanaście sekund po starcie poda).
+
+Jeszcze niesprawdzone:
+
+- czy etykiety Traefika w k3s pasują do `allow-from-ingress` (`kubectl get pods -n kube-system --show-labels`); test sieciowy tego nie obejmuje,
+- czy podpisywanie CSR działa w Waszej wersji k3s (`make users`),
+- czy działa wariant z Multipassem (`make cluster-multipass`).
+
+## Talos: wyniki próby (2026-12-20)
+
+Próba ręczna w Dockerze (`talosctl cluster create --provisioner docker`), bez zmian w `platform/`:
+
+- **Wersja.** Talos v1.14 nie startuje na jądrze WSL2 6.6 (montowanie `/etc` przez nowe API overlayfs kończy się błędem `FSCONFIG_SET_FD ... lowerdir+`). Talos v1.11.6 działa.
+- **CNI.** Domyślny Flannel nie egzekwuje NetworkPolicy, więc w konfiguracji maszyny `cni: none` i Calico, jak przy kind.
+- **Docker Desktop.** Sieć klastra (`10.5.0.0/24`) nie jest osiągalna z WSL; kubeconfig musi wskazywać port wystawiony na `127.0.0.1`.
+- **Wyniki.** „Przed": 17 PASS / 10 FAIL (k3s: 15 / 12), bo Talos domyślnie wymusza Pod Security `baseline` w całym klastrze i odrzuca pody `privileged` i `hostNetwork` nawet w konfiguracji naiwnej. „Po": 27 PASS / 0 FAIL.
+- **Węzeł bez powłoki.** `docker exec <węzeł> sh` kończy się błędem: na węźle nie ma `sh` ani `bash`, zarządzanie tylko przez API `talosctl`.

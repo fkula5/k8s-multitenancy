@@ -1,9 +1,10 @@
 export KUBECONFIG ?= $(CURDIR)/kubeconfig
 
-.PHONY: help cluster kyverno naive secure test-before test-after users audit destroy
+.PHONY: help cluster cluster-multipass kyverno naive secure test-before test-after users audit destroy
 
 help:
-	@echo "make cluster      - kind + Calico: control-plane + 2 węzły robocze"
+	@echo "make cluster      - k3s w Dockerze (k3d): serwer + 2 agenty"
+	@echo "make cluster-multipass - k3s na 3 maszynach Multipass (zamiast k3d)"
 	@echo "make kyverno      - instalacja silnika Kyverno (Helm)"
 	@echo "make naive        - scenariusz 'przed': namespace'y + rola edit"
 	@echo "make test-before  - testy izolacji na scenariuszu naiwnym"
@@ -11,10 +12,13 @@ help:
 	@echo "make test-after   - testy izolacji po zabezpieczeniach"
 	@echo "make users        - certyfikaty i kubeconfigi dla anna, bartek, magdalena"
 	@echo "make audit        - ostatnie wpisy audit logu z odmowami"
-	@echo "make destroy      - usunięcie klastra kind"
+	@echo "make destroy      - usunięcie klastra (k3d lub Multipass)"
 
 cluster:
-	cluster/setup-kind.sh
+	cluster/setup-k3d.sh
+
+cluster-multipass:
+	cluster/setup-k3s.sh
 
 kyverno:
 	cluster/install-kyverno.sh
@@ -41,7 +45,8 @@ users:
 	users/create-user.sh magdalena platform-admins
 
 audit:
-	docker exec multitenancy-control-plane grep '"code":403' /var/log/kubernetes/audit.log | tail -n 20
+	docker exec k3d-k3s-multitenancy-server-0 grep '"code":403' /var/log/k3s-audit.log | tail -n 20
 
 destroy:
-	cluster/destroy-kind.sh
+	cluster/destroy-k3d.sh || true
+	cluster/destroy-k3s.sh
