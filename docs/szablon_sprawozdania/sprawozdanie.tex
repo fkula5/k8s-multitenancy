@@ -682,10 +682,55 @@ Dla większości zespołów wewnętrznych o wysokim poziomie zaufania optymalnym
 \subsection{Realizacja celów projektu}
 \label{subsec:realizacja-celow}
 
+Projekt wykazał w praktyce, że domyślny podział klastra Kubernetes na przestrzenie nazw i przypisanie wbudowanej roli \ttb{edit} nie zapewniają wystarczającej izolacji między zespołami. Zastosowanie warstwowych zabezpieczeń (RBAC, \ttb{ResourceQuota}, \ttb{LimitRange}, \ttb{NetworkPolicy}, Pod Security Admission w profilu \ttb{restricted}, polityki Kyverno, szyfrowanie sekretów oraz log audytowy) pozwoliło podnieść wynik testów izolacji z 15~PASS / 12~FAIL (\ttb{k3s}) i 17~PASS / 10~FAIL (\ttb{Talos Linux}) do \textbf{27~PASS / 0~FAIL} na obu wariantach klastra.
+
+Podsumowanie realizacji czterech celów projektowych zdefiniowanych w tabeli~\ref{tab:cele-projektu} przedstawiono w tabeli~\ref{tab:realizacja-celow}.
+
+\begin{table}[H]
+\centering
+\caption{Podsumowanie realizacji celów projektowych}
+\label{tab:realizacja-celow}
+\footnotesize
+\linespread{1.02}\selectfont
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{c|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}X|c}
+\toprule
+\textbf{Cel} & \textbf{Zakres} & \textbf{Potwierdzenie realizacji} & \textbf{Status} \\
+\midrule
+1 & Izolacja zespołów na klastrze \ttb{k3s} (namespace'y, RBAC, limity, \ttb{NetworkPolicy}, PSA, Kyverno). & 3 węzły \ttb{Ready}; wyniki ,,przed'': 15/12, ,,po'': 27/0; zebrane dowody z audit logu i raportów Kyverno (\ttb{make evidence}). & Zrealizowano \\
+\midrule
+2 & Granica odpowiedzialności zespół vs platforma. & Testy \ttb{kubectl auth can-i} potwierdzające brak odczytu \ttb{Secrets} przez \ttb{platform-admin} oraz macierz w tabeli~\ref{tab:odpowiedzialnosc}. & Zrealizowano \\
+\midrule
+3 & Porównanie modeli podziału klastra. & Wdrożony i przetestowany model dedykowanych węzłów dla \ttb{team-b} oraz zestawienie porównawcze w tabeli~\ref{tab:modele-podzialu}. & Zrealizowano \\
+\midrule
+4 & Wdrożenie platformy na \ttb{Talos Linux} i porównanie z \ttb{k3s}. & Uruchomienie \ttb{make cluster-talos} z \ttb{Calico}, 27/27~PASS bez zmian w \path{platform/} oraz porównanie w tabeli~\ref{tab:k3s-vs-talos}. & Zrealizowano \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
 \subsection{Ograniczenia współdzielonego klastra}
 \label{subsec:ograniczenia}
 
+Mimo pozytywnych wyników wszystkich testów izolacji, współdzielony klaster Kubernetes posiada istotne ograniczenia architektoniczne oraz środowiskowe:
+\begin{itemize}
+    \item \textbf{Wspólne jądro systemu operacyjnego} --- w obu wariantach środowiskiem uruchomieniowym jest \ttb{containerd} z \ttb{runc}, co oznacza, że wszystkie kontenery na danym węźle dzielą jedno jądro Linux. Podatność w jądrze może prowadzić do ucieczki z kontenera.
+    \item \textbf{Wspólna warstwa sterująca i zasoby klastrowe} --- zarówno w modelu namespace'ów, jak i dedykowanych węzłów zespoły współdzielą API server, bazę \ttb{etcd}, definicje CRD oraz zasoby klastrowe (\ttb{StorageClass}, \ttb{PersistentVolume}).
+    \item \textbf{Granica uprawnień administratora platformy} --- jak wykazano w rozdziale~\ref{subsec:podzial-odpowiedzialnosci}, rola \ttb{platform-admin} posiada uprawnienie \ttb{bind} na roli \ttb{team-developer}, dlatego może nadać ją samemu sobie i odczytać \ttb{Secrets} zespołu. Jest to kontrola wykrywająca (audit log na poziomie \ttb{Request}), a nie w pełni zapobiegająca.
+    \item \textbf{Ograniczenia środowiska lokalnego (Docker na WSL2)} --- wersje \ttb{Talos v1.12+} nie uruchamiają się na jądrze WSL2~6.6 z powodu błędu montowania \path{/etc} przez \ttb{overlayfs}, co wymusiło przypięcie wersji \ttb{v1.11.6}. Ze względu na limit pamięci (7--8~GB~RAM) klastry \ttb{k3d} i \ttb{Talos} nie mogą działać jednocześnie, a sieć kontenerowa Docker Desktop (\ttb{10.5.0.0/24}) wymagała przekierowania portu API na \ttb{127.0.0.1}.
+    \item \textbf{Elementy niezweryfikowane automatycznie} --- skrypt \path{tests/test-isolation.sh} nie obejmuje testu ruchu przychodzącego przez kontroler ingress (\ttb{Traefik} i reguła \ttb{allow-from-ingress}); warianty \ttb{Multipass} (\ttb{make cluster-multipass}) oraz podpisywanie CSR (\ttb{make users}) zostały przygotowane w repozytorium, lecz wymagają osobnej weryfikacji na docelowych stanowiskach.
+\end{itemize}
+
 \subsection{Dalsze rekomendacje i możliwe rozszerzenia}
 \label{subsec:rekomendacje}
+
+W przypadku rozwijania rozwiązania w kierunku środowiska produkcyjnego rekomendowane są następujące kroki:
+\begin{enumerate}
+    \item \textbf{Silniejsza izolacja na poziomie środowiska uruchomieniowego} --- wprowadzenie \ttb{RuntimeClass} opartej na \textbf{gVisor} lub \textbf{Kata Containers} dla obciążeń o niższym poziomie zaufania, co ogranicza współdzielenie jądra hosta.
+    \item \textbf{Integracja z centralnym dostawcą tożsamości (OIDC/IdP)} --- zastąpienie ręcznie generowanych certyfikatów X.509 uwierzytelnianiem przez Keycloak, Entra~ID lub innego dostawcę OIDC z krótkotrwałymi tokenami i MFA.
+    \item \textbf{GitOps i domknięcie luki \ttb{bind}} --- przeniesienie zarządzania manifestami i powiązaniami RBAC do procesu opartego na repozytorium (np. Argo~CD lub Flux) z przeglądem zmian (Pull Request) albo dodanie polityki Kyverno ograniczającej, komu wolno nadać rolę \ttb{team-developer}.
+    \item \textbf{Wykrywanie zagrożeń w czasie działania (runtime security)} --- wdrożenie narzędzia \textbf{Falco} opartego na eBPF w celu generowania alertów m.in. przy nieautoryzowanym uruchomieniu powłoki w kontenerze lub próbie odczytu plików hosta.
+    \item \textbf{Aktualizacja API polityk Kyverno} --- przed aktualizacją silnika powyżej wersji \ttb{v1.19.2} konieczna jest migracja polityk z wycofywanego w \ttb{v1.20} formatu \ttb{kyverno.io/v1 ClusterPolicy} do nowszego API.
+    \item \textbf{Rozszerzenie testów oraz wdrożenie chmurowe} --- dodanie automatycznych testów weryfikujących przepływ ruchu przez ingress (\ttb{Traefik}) oraz wydawanie certyfikatów CSR, a także przeniesienie platformy do zarządzanego klastra w chmurze publicznej.
+\end{enumerate}
 
 \end{document}
