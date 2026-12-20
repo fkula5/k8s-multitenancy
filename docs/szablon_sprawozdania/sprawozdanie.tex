@@ -565,11 +565,115 @@ W wariancie \ttb{k3s} logi zapisywane są do \path{/var/log/k3s-audit.log} z rot
 \subsection{Scenariusz testowy i wyniki ,,przed'' oraz ,,po''}
 \label{subsec:porownanie-wynikow}
 
+Do weryfikacji izolacji zespołów wykorzystano skrypt \path{tests/test-isolation.sh}, który uruchamia 27 testów podzielonych na cztery kategorie:
+\begin{itemize}
+    \item \textbf{RBAC (14 testów)} --- sprawdzanie uprawnień przez \ttb{kubectl auth can-i} z impersonacją użytkownika \ttb{anna} (\ttb{team-a-devs}) oraz administratora platformy \ttb{magdalena} (\ttb{platform-admins}),
+    \item \textbf{Admission (6 testów)} --- próby wysłania manifestów podów po stronie serwera (\ttb{kubectl apply --dry-run=server}) naruszających PSA \ttb{restricted}, \ttb{LimitRange} lub politykę Kyverno zakazującą tagu \ttb{latest},
+    \item \textbf{Sieć (4 testy)} --- rzeczywiste połączenia HTTP (\ttb{wget}) i zapytania DNS (\ttb{nslookup}) z podów testowych \ttb{netclient} uruchomionych w \ttb{team-a} i \ttb{team-b} do usługi \ttb{web.team-b.svc.cluster.local:8080} oraz do internetu,
+    \item \textbf{Podział na węzły (3 testy)} --- blokada obcej tolerancji dla \ttb{team-a} oraz sprawdzenie, czy pod zespołu \ttb{team-b} automatycznie otrzymał \ttb{nodeSelector: dedicated=team-b} i został zaplanowany na węźle dedykowanym.
+\end{itemize}
+
+Ten sam zestaw testów uruchomiono w obu wariantach klastra (\ttb{k3s/k3d} oraz \ttb{Talos Linux v1.11.6 + Calico}) dla konfiguracji naiwnej (,,przed'', \ttb{make naive}: namespace'y bez etykiet PSA, limitów i polityk sieciowych oraz wbudowana rola \ttb{edit}) oraz po nałożeniu zabezpieczeń (,,po'', \ttb{make secure}). Zbiorcze wyniki zestawiono w tabeli~\ref{tab:wyniki-zbiorcze}.
+
+\begin{table}[H]
+\centering
+\caption{Zbiorcze wyniki testów izolacji (27 testów)}
+\label{tab:wyniki-zbiorcze}
+\footnotesize
+\linespread{1.0}\selectfont
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.3cm}|>{\raggedright\arraybackslash}X|c|c}
+\toprule
+\textbf{Wariant klastra} & \textbf{Kategoria} & \textbf{Stan ,,przed''} & \textbf{Stan ,,po''} \\
+\midrule
+\ttb{k3s} (\ttb{k3d}) & RBAC (14) & 12 PASS / 2 FAIL & 14 PASS / 0 FAIL \\
+\ttb{k3s} (\ttb{k3d}) & Admission (6) & 1 PASS / 5 FAIL & 6 PASS / 0 FAIL \\
+\ttb{k3s} (\ttb{k3d}) & Sieć (4) & 2 PASS / 2 FAIL & 4 PASS / 0 FAIL \\
+\ttb{k3s} (\ttb{k3d}) & Podział na węzły (3) & 0 PASS / 3 FAIL & 3 PASS / 0 FAIL \\
+\cmidrule{2-4}
+\textbf{Razem (\ttb{k3s})} & \textbf{27} & \textbf{15 PASS / 12 FAIL} & \textbf{27 PASS / 0 FAIL} \\
+\midrule
+\ttb{Talos Linux} & RBAC (14) & 12 PASS / 2 FAIL & 14 PASS / 0 FAIL \\
+\ttb{Talos Linux} & Admission (6) & 3 PASS / 3 FAIL & 6 PASS / 0 FAIL \\
+\ttb{Talos Linux} & Sieć (4) & 2 PASS / 2 FAIL & 4 PASS / 0 FAIL \\
+\ttb{Talos Linux} & Podział na węzły (3) & 0 PASS / 3 FAIL & 3 PASS / 0 FAIL \\
+\cmidrule{2-4}
+\textbf{Razem (\ttb{Talos})} & \textbf{27} & \textbf{17 PASS / 10 FAIL} & \textbf{27 PASS / 0 FAIL} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Poza wynikami ze skryptu testowego zebrano dowody z działania klastra za pomocą komendy \ttb{make evidence LABEL=<klaster>} (skrypt \path{tests/collect-evidence.sh}), obejmujące wpisy z audit logu z przyczynami odrzucenia (RBAC, Pod Security, \ttb{LimitRange}, Kyverno) oraz raporty \ttb{policyreport} generowane przez Kyverno.
+
 \subsection{Omówienie różnic}
 \label{subsec:omowienie-roznic}
 
+Wyniki konfiguracji naiwnej pokazują jednoznacznie, że samo wydzielenie namespace'ów i przypisanie wbudowanej roli \ttb{edit} nie zapewnia wystarczającej izolacji:
+\begin{itemize}
+    \item \textbf{RBAC (2~FAIL ,,przed'')} --- wbudowana rola \ttb{edit} pozwala użytkownikowi zespołu usuwać własne obiekty \ttb{NetworkPolicy}, co umożliwia samodzielne zdjęcie izolacji sieciowej. Brak zdefiniowanej roli \ttb{platform-admin} powoduje jednocześnie odmowę dla operacji administratora platformy (\ttb{create networkpolicies} w \ttb{team-a}). Po przejściu na role \ttb{team-developer} i \ttb{platform-admin} wszystkie 14 testów kończy się wynikiem PASS.
+    \item \textbf{Admission (5~FAIL w \ttb{k3s}, 3~FAIL w \ttb{Talos} ,,przed'')} --- bez etykiet PSA, \ttb{LimitRange} i Kyverno przechodzą pody uprzywilejowane, działające jako \ttb{root}, z \ttb{hostNetwork}, obrazami z tagiem \ttb{latest} oraz przekraczające limit 1~GiB pamięci. Po wdrożeniu zabezpieczeń wszystkie niepożądane manifesty są odrzucane przez API server.
+    \item \textbf{Sieć (2~FAIL ,,przed'')} --- bez polityk \ttb{NetworkPolicy} zespół A bez przeszkód łączy się z usługą zespołu B oraz wychodzi do internetu. Po zastosowaniu modelu \emph{default-deny} z wyjątkami ruch między zespołami i niekontrolowany ruch wychodzący są blokowane, podczas gdy legalny ruch wewnątrz \ttb{team-b} oraz zapytania DNS działają poprawnie.
+    \item \textbf{Podział na węzły (3~FAIL ,,przed'')} --- bez polityki \ttb{team-b-dedicated-nodes} pody zespołu A mogą używać tolerancji taintu węzła \ttb{team-b}, a pody zespołu B nie trafiają automatycznie na swój węzeł dedykowany.
+\end{itemize}
+
+Zaobserwowano również istotną różnicę praktyczną pomiędzy \ttb{k3s} a \ttb{Talos Linux}, zestawioną w tabeli~\ref{tab:k3s-vs-talos}. W szczególności Talos domyślnie wymusza profil Pod Security \ttb{baseline} w całym klastrze, dlatego już w scenariuszu naiwnym odrzuca pody \ttb{privileged} oraz \ttb{hostNetwork} (17~PASS / 10~FAIL zamiast 15~PASS / 12~FAIL w \ttb{k3s}).
+
+\begin{table}[H]
+\centering
+\caption{Porównanie wdrożeń \ttb{k3s} oraz \ttb{Talos Linux} na podstawie testów projektu}
+\label{tab:k3s-vs-talos}
+\footnotesize
+\linespread{1.02}\selectfont
+\renewcommand{\arraystretch}{1.12}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3cm}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Kryterium} & \textbf{k3s (k3d / Multipass)} & \textbf{Talos Linux v1.11.6} \\
+\midrule
+Dostęp do węzła & Powłoka i SSH (Multipass) lub \ttb{docker exec} (k3d). & Brak SSH i powłoki (\ttb{sh}/\ttb{bash}); zarządzanie wyłącznie przez API \ttb{talosctl}. \\
+\midrule
+Konfiguracja i dryf & Klasyczny system Linux z plikami konfiguracyjnymi (\path{/etc/rancher/k3s/}). & Niezmienny obraz systemu; konfiguracja deklaratywna (łatki YAML). \\
+\midrule
+Domyślne zabezpieczenia & Brak domyślnego PSA i szyfrowania \ttb{Secrets} (wymagają jawnego włączenia). & Domyślnie szyfrowane \ttb{Secrets} oraz wymuszany profil PSA \ttb{baseline} (\ttb{restricted} w trybie \ttb{audit}/\ttb{warn}). \\
+\midrule
+CNI i \ttb{NetworkPolicy} & Wbudowany \ttb{kube-router} egzekwuje polityki od startu. & Domyślny Flannel nie egzekwuje \ttb{NetworkPolicy}; wymaga \ttb{cni: none} i instalacji \ttb{Calico}. \\
+\midrule
+Odczyt audit logu & Plik \path{/var/log/k3s-audit.log} (przez \ttb{docker exec} / SSH). & Plik \path{/var/log/audit/kube/kube-apiserver.log} przez \ttb{talosctl read}. \\
+\midrule
+Aktualizacje & Aktualizacja binarnego \ttb{k3s} oraz pakietów systemu bazowego. & Atomowa wymiana niezmiennego obrazu systemu przez API \ttb{talosctl}. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+W trakcie testów sieciowych wykryto ponadto dwa zagadnienia operacyjne istotne przy automatyzacji: po pierwsze, proces \ttb{busybox} ignoruje sygnał \ttb{SIGTERM}, dlatego skrypt testowy musi poczekać na całkowite usunięcie starych podów przed utworzeniem nowych; po drugie, CNI (\ttb{Calico}) programuje polityki sieciowe z opóźnieniem kilkunastu sekund, więc test czeka na poprawne rozwiązanie nazwy DNS, zanim zmierzy izolację HTTP.
+
 \subsection{Porównanie modeli podziału: namespace, dedykowane węzły, vcluster}
 \label{subsec:modele-podzialu}
+
+W praktyce produkcyjnej izolację zespołów w Kubernetes można realizować na kilku poziomach. Tabela~\ref{tab:modele-podzialu} zestawia trzy główne modele (oraz osobne klastry jako punkt odniesienia). W ramach projektu wdrożono i zweryfikowano testami pierwsze dwa modele: współdzielony namespace oraz dedykowane węzły dla zespołu \ttb{team-b}; model \ttb{vcluster} i osobne klastry poddano analizie porównawczej.
+
+\begin{table}[H]
+\centering
+\caption{Porównanie modeli podziału klastra Kubernetes}
+\label{tab:modele-podzialu}
+\footnotesize
+\linespread{1.02}\selectfont
+\renewcommand{\arraystretch}{1.12}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.35cm}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}p{1.8cm}|>{\raggedright\arraybackslash}p{1.9cm}}
+\toprule
+\textbf{Model} & \textbf{Co izoluje} & \textbf{Czego nie izoluje} & \textbf{Złożoność} & \textbf{Koszt} \\
+\midrule
+Namespace na zespół & Zasoby w API (RBAC), limity (\ttb{ResourceQuota}), ruch sieciowy (\ttb{NetworkPolicy}), profil podów (PSA/Kyverno). & Wspólne jądro systemu, wspólne węzły (ryzyko \emph{side-channel} i przejęcia węzła), wspólna warstwa sterująca (\emph{control plane}) i zasoby klastrowe (np. CRD). & Niska & Najniższy \\
+\midrule
+Dedykowane węzły & Wszystko co wyżej oraz fizyczne/wirtualne oddzielenie obciążeń między maszynami (taint, toleracja, \ttb{nodeSelector}). & Wspólna warstwa sterująca (API server, baza \ttb{etcd}) oraz zasoby klastrowe (CRD, \ttb{StorageClass}). & Średnia (wymaga Kyverno lub kontrolera mutującego) & Średni (część mocy węzłów niewykorzystana) \\
+\midrule
+Wirtualny klaster (\ttb{vcluster}) & Osobny \emph{control plane} (API server, RBAC, CRD) dla każdego zespołu; zespół może mieć własnego \ttb{cluster-admin}. & Wspólne jądro i węzły hosta (chyba że połączy się go z dedykowanymi węzłami) oraz współdzielona sieć klastra nadrzędnego. & Średnia / wysoka (dodatkowa warstwa synchronizacji) & Średni (narzut na \emph{control plane} per zespół) \\
+\midrule
+Osobne klastry & Pełna izolacja warstwy sterującej, bazy \ttb{etcd}, sieci, węzłów i jądra systemu. & Wspólne usługi zewnętrzne (np. rejestr obrazów, IdP), jeśli są współdzielone. & Wysoka (utrzymanie wielu klastrów) & Najwyższy (duplikacja zasobów \emph{control plane}) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Dla większości zespołów wewnętrznych o wysokim poziomie zaufania optymalnym punktem wyjścia jest model namespace'u z pełnym zestawem zabezpieczeń (RBAC, \ttb{ResourceQuota}, \ttb{LimitRange}, \ttb{NetworkPolicy}, PSA, Kyverno). Gdy wybrane aplikacje wymagają silniejszej separacji zasobowej lub spełnienia wymogów regulacyjnych, model dedykowanych węzłów (jak dla \ttb{team-b}) pozwala uniknąć współdzielenia maszyny z innymi zespołami przy stosunkowo niskim narzucie operacyjnym. Model \ttb{vcluster} sprawdza się natomiast wtedy, gdy zespoły potrzebują własnych definicji CRD lub uprawnień administracyjnych w obrębie API Kubernetes bez ponoszenia pełnych kosztów osobnych klastrów.
 
 % =============================================================================
 \section{Podsumowanie, ograniczenia i rekomendacje}
