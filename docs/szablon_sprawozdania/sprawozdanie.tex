@@ -207,14 +207,225 @@ Najważniejsze decyzje projektowe obejmują:
 \subsection{Topologia klastra, namespace'y i grupy użytkowników}
 \label{subsec:topologia-namespace-grupy}
 
+Platforma jest wdrażana w dwóch wariantach, które korzystają z tych samych manifestów z katalogu \path{platform/} oraz z tego samego skryptu testów:
+\begin{itemize}
+    \item \textbf{k3s} --- wariant podstawowy, uruchamiany w kontenerach Docker przez \ttb{k3d} (\ttb{make cluster}) albo na maszynach wirtualnych \ttb{Multipass} (\ttb{make cluster-multipass}),
+    \item \textbf{Talos Linux} --- wariant drugi (\ttb{make cluster-talos}), w którym węzły działają pod kontrolą niezmiennego systemu operacyjnego przeznaczonego wyłącznie dla Kubernetes, bez SSH i bez powłoki.
+\end{itemize}
+
+W obu wariantach klaster składa się z trzech węzłów o tych samych rolach (rysunek~\ref{fig:topologia}): węzła warstwy sterującej (\emph{control plane}), współdzielonego węzła roboczego oraz węzła roboczego dedykowanego dla zespołu \ttb{team-b}. Węzeł dedykowany ma etykietę \ttb{dedicated=team-b} i taint \ttb{dedicated=team-b:NoSchedule}, dzięki czemu bez odpowiedniej tolerancji żaden pod nie zostanie na nim uruchomiony. Nazwy węzłów w poszczególnych wariantach zestawiono w tabeli~\ref{tab:wezly}.
+
+\begin{table}[H]
+\centering
+\caption{Węzły klastra w poszczególnych wariantach wdrożenia}
+\label{tab:wezly}
+\footnotesize
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3cm}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Rola węzła} & \textbf{k3s (k3d)} & \textbf{Talos Linux} \\
+\midrule
+Warstwa sterująca & \ttb{k3d-k3s-multitenancy-}\allowbreak\ttb{server-0} & \ttb{talos-multitenancy-}\allowbreak\ttb{controlplane-1} \\
+Węzeł współdzielony & \ttb{k3d-k3s-multitenancy-}\allowbreak\ttb{agent-0} & \ttb{talos-multitenancy-}\allowbreak\ttb{worker-1} \\
+Węzeł dedykowany \ttb{team-b} & \ttb{k3d-k3s-multitenancy-}\allowbreak\ttb{agent-1} & \ttb{talos-multitenancy-}\allowbreak\ttb{worker-2} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    node distance=6mm and 6mm,
+    wezel/.style={draw, rounded corners, minimum width=4.3cm, minimum height=3.1cm, align=center},
+    ns/.style={draw, fill=gray!12, rounded corners=2pt, font=\footnotesize, minimum width=3.4cm, align=center},
+    lab/.style={font=\footnotesize\bfseries, anchor=north}
+]
+\node[wezel] (cp) {};
+\node[lab] at (cp.north) {Warstwa sterująca};
+\node[ns, below=7mm of cp.north] (api) {API server, audit log};
+\node[ns, below=1.5mm of api] (etcd) {baza klastra\\(Secrets zaszyfrowane)};
+
+\node[wezel, right=of cp] (w1) {};
+\node[lab] at (w1.north) {Węzeł współdzielony};
+\node[ns, below=7mm of w1.north] (ta) {pody \ttb{team-a}};
+\node[ns, below=1.5mm of ta] (sys) {Kyverno, CoreDNS};
+
+\node[wezel, right=of w1, dashed] (w2) {};
+\node[lab] at (w2.north) {Węzeł dedykowany};
+\node[ns, below=7mm of w2.north] (tb) {pody \ttb{team-b}};
+\node[font=\scriptsize, below=1.5mm of tb, align=center] {taint\\\ttb{dedicated=team-b}};
+\end{tikzpicture}
+\caption{Topologia klastra: trzy węzły, węzeł dedykowany dla \ttb{team-b} zaznaczony linią przerywaną}
+\label{fig:topologia}
+\end{figure}
+
+Podział logiczny klastra opiera się na przestrzeniach nazw (tabela~\ref{tab:namespace}). Każdy zespół otrzymuje własny namespace zbudowany z tego samego szablonu \path{platform/tenant-base/}, który zawiera \ttb{RoleBinding}, \ttb{ResourceQuota}, \ttb{LimitRange} oraz zestaw reguł \ttb{NetworkPolicy}. Namespace'y zespołów mają etykietę \ttb{role: tenant}, na podstawie której polityki Kyverno rozpoznają, których zasobów dotyczą.
+
+\begin{table}[H]
+\centering
+\caption{Przestrzenie nazw i ich przeznaczenie}
+\label{tab:namespace}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{l|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Namespace} & \textbf{Przeznaczenie} & \textbf{Pod Security Admission} \\
+\midrule
+\ttb{team-a}, \ttb{team-b} & Aplikacje zespołów (\ttb{role: tenant}). Quota: 2~CPU i 2~GiB w \emph{requests}, 4~CPU i 4~GiB w \emph{limits}, 20 podów, 10 usług, 5 wolumenów (10~GiB), zakaz usług \ttb{LoadBalancer} i \ttb{NodePort}. & \ttb{restricted} w trybach \ttb{enforce}, \ttb{audit} i \ttb{warn} \\
+\midrule
+\ttb{platform} & Usługi platformy, np. monitoring (\ttb{role: platform}). & \ttb{baseline} (\ttb{enforce}), \ttb{restricted} (\ttb{warn}) \\
+\midrule
+\ttb{kyverno} & Silnik polityk Kyverno. & domyślny klastra \\
+\midrule
+\ttb{kube-system} & Komponenty systemowe (CoreDNS, CNI, w k3s także Traefik). & wyłączony z PSA \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Uprawnienia są nadawane grupom, a nie pojedynczym użytkownikom. Grupa pochodzi z pola \ttb{O} certyfikatu klienta X.509 (skrypt \path{users/create-user.sh}) albo, w testach, z impersonacji (\ttb{--as-group}). Model użytkowników przedstawiono w tabeli~\ref{tab:uzytkownicy}.
+
+\begin{table}[H]
+\centering
+\caption{Użytkownicy, grupy i nadane role}
+\label{tab:uzytkownicy}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{l|l|>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Użytkownik} & \textbf{Grupa} & \textbf{Rola i zasięg} \\
+\midrule
+\ttb{anna} & \ttb{team-a-devs} & \ttb{team-developer} przez \ttb{RoleBinding}, tylko w \ttb{team-a} \\
+\ttb{bartek} & \ttb{team-b-devs} & \ttb{team-developer} przez \ttb{RoleBinding}, tylko w \ttb{team-b} \\
+\ttb{magdalena} & \ttb{platform-admins} & \ttb{platform-admin} przez \ttb{ClusterRoleBinding}, w całym klastrze \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Rola \ttb{team-developer} jest zdefiniowana jako \ttb{ClusterRole}, ale nadawana wyłącznie przez \ttb{RoleBinding} w namespace zespołu, więc działa tylko w nim. Pozwala to utrzymywać jedną definicję uprawnień dla wszystkich zespołów. Poza modelem pozostaje administrator infrastruktury, który posiada pełny \ttb{kubeconfig} (\ttb{cluster-admin}), a w wariancie Talos także \ttb{talosconfig} --- osobne poświadczenie do API zarządzającego węzłami.
+
 \subsection{Przepływ żądania przez API server}
 \label{subsec:przeplyw-zadania}
+
+Każda operacja na klastrze, niezależnie od tego, czy wykonuje ją człowiek przez \ttb{kubectl}, czy kontroler, przechodzi przez API server. Izolacja zespołów jest egzekwowana w kolejnych etapach obsługi żądania (rysunek~\ref{fig:przeplyw}); odrzucenie na dowolnym etapie kończy przetwarzanie, a obiekt nie trafia do bazy klastra.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    node distance=4mm,
+    etap/.style={draw, rounded corners, text width=9.6cm, minimum height=9mm, align=center, font=\small},
+    arr/.style={-{Stealth[length=2.5mm]}, thick}
+]
+\node[etap] (e1) {\textbf{1. Uwierzytelnienie} --- certyfikat X.509 (CN = użytkownik, O = grupa)};
+\node[etap, below=of e1] (e2) {\textbf{2. Autoryzacja} --- tryby \ttb{Node} i \ttb{RBAC} (odmowa: HTTP 403)};
+\node[etap, below=of e2] (e3) {\textbf{3. Admission mutujące} --- \ttb{LimitRanger}, Kyverno (\ttb{nodeSelector}, tolerancja \ttb{team-b})};
+\node[etap, below=of e3] (e4) {\textbf{4. Walidacja schematu obiektu}};
+\node[etap, below=of e4] (e5) {\textbf{5. Admission walidujące} --- \ttb{PodSecurity}, \ttb{ResourceQuota}, Kyverno (odmowa: 403 / 400)};
+\node[etap, below=of e5, fill=gray!12] (e6) {\textbf{6. Zapis w bazie klastra} --- \ttb{Secrets} szyfrowane};
+\foreach \a/\b in {e1/e2,e2/e3,e3/e4,e4/e5,e5/e6} \draw[arr] (\a) -- (\b);
+\node[draw, dashed, rounded corners, right=4mm of e3, minimum height=4.8cm, align=center, font=\small, text width=2.1cm, yshift=-6mm] (audit) {\textbf{Audit log}\\[1mm] wpis dla każdego żądania, także odrzuconego};
+\end{tikzpicture}
+\caption{Etapy obsługi żądania w API serverze i mechanizmy izolacji działające na każdym z nich}
+\label{fig:przeplyw}
+\end{figure}
+
+\begin{enumerate}
+    \item \textbf{Uwierzytelnienie.} API server ustala tożsamość na podstawie certyfikatu klienta podpisanego przez CA klastra. Nazwa użytkownika pochodzi z pola \ttb{CN}, a grupy z pól \ttb{O}. W testach administrator podszywa się pod użytkowników nagłówkami impersonacji, co samo w sobie wymaga uprawnienia \ttb{impersonate} i jest odnotowywane w audit logu (pole \ttb{impersonatedUser}).
+    \item \textbf{Autoryzacja.} Moduł RBAC sprawdza, czy któraś z ról przypisanych użytkownikowi lub jego grupom pozwala wykonać daną operację (\emph{verb}) na danym zasobie w danym namespace. Domyślnie wszystko jest zabronione, a role tylko dodają uprawnienia. Odmowa kończy się kodem HTTP~403. Na tym etapie zatrzymywane są m.in. próby odczytu \ttb{Secrets} innego zespołu, zmiany własnej \ttb{NetworkPolicy} czy utworzenia \ttb{RoleBinding}.
+    \item \textbf{Admission mutujące.} Kontrolery mogą zmodyfikować obiekt przed zapisem. \ttb{LimitRanger} dopisuje domyślne \emph{requests} i \emph{limits} kontenerom, które ich nie mają, a Kyverno dodaje podom zespołu \ttb{team-b} \ttb{nodeSelector} i tolerancję węzła dedykowanego. Zespół nie musi więc pamiętać o tych ustawieniach i nie może ich pominąć.
+    \item \textbf{Walidacja schematu.} API server sprawdza zgodność obiektu ze schematem zasobu.
+    \item \textbf{Admission walidujące.} Kontrolery mogą już tylko zaakceptować albo odrzucić obiekt. \ttb{PodSecurity} odrzuca pody niezgodne z profilem \ttb{restricted} (uprzywilejowane, uruchamiane jako \ttb{root}, z \ttb{hostNetwork}), \ttb{LimitRanger} i \ttb{ResourceQuota} pilnują limitów, a Kyverno odrzuca obrazy z tagiem \ttb{latest} oraz pody spoza \ttb{team-b} z tolerancją jego węzła. Odmowa \ttb{PodSecurity}, \ttb{LimitRanger} i \ttb{ResourceQuota} ma kod HTTP~403, a odmowa webhooka Kyverno --- kod HTTP~400.
+    \item \textbf{Zapis.} Zaakceptowany obiekt trafia do bazy klastra. Obiekty \ttb{Secret} są przed zapisem szyfrowane: w k3s dzięki opcji \ttb{secrets-encryption}, w Talosie domyślnie.
+\end{enumerate}
+
+Webhook Kyverno działa z polityką \ttb{failurePolicy: Fail}: jeśli Kyverno nie odpowiada, API server odrzuca tworzenie podów w namespace'ach objętych politykami. Zaobserwowano to w praktyce po restarcie klastra, kiedy przez około dwie minuty, do czasu uruchomienia Kyverno, odrzucane były nawet poprawne pody. Jest to świadomy wybór bezpieczeństwa kosztem dostępności: awaria Kyverno nie może wyłączyć egzekwowania polityk.
 
 \subsection{Wtyczki i rozszerzenia Kubernetesa}
 \label{subsec:wtyczki-rozszerzenia}
 
+Manifesty same w sobie niczego nie egzekwują: \ttb{NetworkPolicy} bez obsługującego jej CNI jest tylko zapisem w bazie klastra, a polityka Kyverno bez działającego webhooka nie jest wywoływana. Izolację zapewniają dopiero wtyczki i rozszerzenia przedstawione w tabeli~\ref{tab:wtyczki}. Część z nich różni się między wariantami wdrożenia.
+
+\begin{table}[H]
+\centering
+\caption{Wtyczki i rozszerzenia egzekwujące izolację}
+\label{tab:wtyczki}
+\linespread{1.0}\selectfont
+\renewcommand{\arraystretch}{1.12}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.6cm}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Interfejs} & \textbf{k3s} & \textbf{Talos Linux} \\
+\midrule
+CNI (sieć podów) & Flannel z wbudowanym kontrolerem \ttb{NetworkPolicy} (\ttb{kube-router}) & Calico; domyślny Flannel wyłączony (\ttb{cni: none}), bo nie egzekwuje \ttb{NetworkPolicy} \\
+\midrule
+Wbudowane kontrolery admission & \multicolumn{2}{>{\raggedright\arraybackslash}p{0.59\textwidth}}{\ttb{PodSecurity}, \ttb{LimitRanger}, \ttb{ResourceQuota}, \ttb{NodeRestriction}; włączone domyślnie, profil PSA ustawiany etykietami namespace'u} \\
+\midrule
+Domyślny profil PSA dla klastra & brak (namespace bez etykiet nie jest ograniczany) & \ttb{baseline} wymuszany w całym klastrze, \ttb{restricted} w trybach \ttb{audit} i \ttb{warn} \\
+\midrule
+Dynamiczne admission & \multicolumn{2}{>{\raggedright\arraybackslash}p{0.59\textwidth}}{Kyverno v1.19.2 (chart Helm 3.9.2); od v1.20 polityki \ttb{kyverno.io/v1 ClusterPolicy} nie są już wykonywane, stąd przypięta wersja} \\
+\midrule
+Szyfrowanie \ttb{Secrets} & opcja \ttb{secrets-encryption} w konfiguracji serwera & włączone domyślnie \\
+\midrule
+Audit log & flagi \ttb{kube-apiserver} w \path{cluster/k3s-server-config.yaml} lub \path{cluster/setup-k3d.sh} & pole \ttb{cluster.apiServer.auditPolicy} w konfiguracji maszyn \\
+\midrule
+Ingress & Traefik w \ttb{kube-system} (reguła \ttb{allow-from-ingress}) & brak domyślnego kontrolera ingress \\
+\midrule
+Środowisko uruchomieniowe & \multicolumn{2}{>{\raggedright\arraybackslash}p{0.59\textwidth}}{\ttb{containerd} z \ttb{runc}; wszystkie zespoły współdzielą jądro systemu węzła} \\
+\midrule
+Zarządzanie węzłem & powłoka i SSH (Multipass) lub \ttb{docker exec} (k3d) & wyłącznie API \ttb{talosctl}, brak SSH i powłoki \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Różnica w domyślnym profilu Pod Security ma wpływ na wyniki: w wariancie Talos nawet konfiguracja naiwna, bez etykiet PSA na namespace'ach zespołów, odrzuca pody uprzywilejowane i korzystające z \ttb{hostNetwork}. Talos zapewnia więc część izolacji bez udziału administratora platformy.
+
+Wszystkie wtyczki instaluje i konfiguruje platforma. Działają na poziomie całego klastra, często z uprawnieniami szerszymi niż posiada którykolwiek zespół (np. Kyverno może modyfikować każdy pod). Jest to główny argument w podziale odpowiedzialności: zespoły korzystają z izolacji, ale nie mogą jej zmienić.
+
 \subsection{Podział odpowiedzialności: zespół vs platforma}
 \label{subsec:podzial-odpowiedzialnosci}
+
+Podział odpowiedzialności wynika bezpośrednio z ról RBAC zdefiniowanych w \path{platform/rbac/}. Wyróżniono trzy poziomy:
+\begin{itemize}
+    \item \textbf{zespół} (\ttb{team-developer}) --- wdraża i utrzymuje aplikacje we własnym namespace,
+    \item \textbf{administrator platformy} (\ttb{platform-admin}) --- zarządza granicami zespołów, ale nie jest \ttb{cluster-admin} i nie ma dostępu do danych zespołów,
+    \item \textbf{administrator infrastruktury} (\ttb{cluster-admin}, w Talosie także \ttb{talosconfig}) --- instaluje klaster i wtyczki, aktualizuje węzły; poświadczenia tego poziomu nie są używane na co dzień.
+\end{itemize}
+
+Macierz odpowiedzialności przedstawiono w tabeli~\ref{tab:odpowiedzialnosc}. Kolumna ,,Weryfikacja'' wskazuje test ze skryptu \path{tests/test-isolation.sh} albo regułę RBAC, która potwierdza dany wiersz.
+
+\begin{table}[htbp]
+\centering
+\caption{Macierz odpowiedzialności: zespół vs platforma}
+\label{tab:odpowiedzialnosc}
+\small
+\linespread{1.0}\selectfont
+\renewcommand{\arraystretch}{1.12}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}p{2cm}|>{\raggedright\arraybackslash}p{2.75cm}|>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Obszar} & \textbf{Zespół} & \textbf{Platforma} & \textbf{Weryfikacja} \\
+\midrule
+Aplikacje: \ttb{Deployment}, \ttb{StatefulSet}, \ttb{Job}, \ttb{Service}, \ttb{Ingress} & zarządza & tylko odczyt & test ,,A: tworzy Deployment we własnym namespace'' \\
+\midrule
+\ttb{Secrets} aplikacji & zarządza & brak dostępu & test ,,Platforma: czyta Secrets zespołu A'' \\
+\midrule
+\ttb{exec}, \ttb{port-forward} do podów & we własnym namespace & brak & test ,,A: exec do podów zespołu B'' \\
+\midrule
+Namespace'y i etykiety PSA & brak & zarządza & test ,,A: tworzy Namespace'' \\
+\midrule
+\ttb{ResourceQuota}, \ttb{LimitRange} & tylko odczyt & zarządza & test ,,A: zmienia własną ResourceQuota'' \\
+\midrule
+\ttb{NetworkPolicy} & tylko odczyt & zarządza & testy ,,A: usuwa własną NetworkPolicy'', ,,Platforma: tworzy NetworkPolicy w team-a'' \\
+\midrule
+RBAC w namespace'ach & brak & zarządza, może nadać tylko rolę \ttb{team-developer} (\ttb{bind}) & test ,,A: tworzy RoleBinding (eskalacja)'' \\
+\midrule
+Zasoby klastrowe (\ttb{ClusterRole}, \ttb{PersistentVolume}) & brak & tylko odczyt ról & testy ,,A: tworzy ClusterRole'', ,,A: tworzy PersistentVolume'' \\
+\midrule
+Węzły: etykiety i tainty & brak & zarządza (\ttb{patch nodes}) & test ,,A: listuje węzły'' \\
+\midrule
+Polityki Kyverno & brak & zarządza & testy admission i podziału na węzły \\
+\midrule
+Klaster, CNI, aktualizacje, audit log & brak & brak & administrator infrastruktury \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Granica między platformą a zespołem nie jest jednak całkowicie szczelna. Rola \ttb{platform-admin} pozwala tworzyć \ttb{RoleBinding} w namespace'ach zespołów i nadawać rolę \ttb{team-developer} (uprawnienie \ttb{bind}), więc administrator platformy może nadać tę rolę samemu sobie i w ten sposób uzyskać dostęp do \ttb{Secrets} zespołu. Takie działanie nie jest blokowane, ale zostaje zapisane w audit logu, ponieważ polityka audytu rejestruje pełną treść każdej zmiany obiektów RBAC (poziom \ttb{Request}). Separacja platformy od danych zespołów jest więc w tym modelu kontrolą wykrywającą, a nie zapobiegającą. Pełne zapobieganie wymagałoby rozdzielenia uprawnień, np. przeniesienia nadawania dostępu do procesu z zatwierdzaniem zmian w repozytorium (GitOps) albo polityki Kyverno ograniczającej, komu można nadać rolę \ttb{team-developer}.
 
 % =============================================================================
 \section{Kwestie bezpieczeństwa i konfiguracja izolacji}
