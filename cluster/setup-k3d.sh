@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Wariant zapasowy dla setup-k3s.sh: k3s w Dockerze (k3d) zamiast Multipass.
+# Domyślny wariant (`make cluster`): k3s w Dockerze (k3d) zamiast Multipass.
 # Te same ustawienia co w k3s-server-config.yaml: szyfrowanie Secrets, audit log.
+# Jeśli k3d nie jest zainstalowany, skrypt pobiera go do ~/bin.
 #   k3d-k3s-multitenancy-server-0 - control plane
 #   ...-agent-0                   - węzeł współdzielony
 #   ...-agent-1                   - węzeł dedykowany dla team-b (taint + etykieta)
@@ -11,6 +12,14 @@ export PATH="$HOME/bin:$PATH"
 
 NAME=k3s-multitenancy
 DEDICATED_NODE=k3d-$NAME-agent-1
+K3D_VERSION=${K3D_VERSION:-v5.9.0}
+
+if ! command -v k3d >/dev/null; then
+  echo "==> k3d $K3D_VERSION -> ~/bin"
+  mkdir -p "$HOME/bin"
+  curl -fsSL https://raw.githubusercontent.com/k3d-io/k3d/main/install.sh \
+    | TAG="$K3D_VERSION" USE_SUDO=false K3D_INSTALL_DIR="$HOME/bin" bash
+fi
 
 if k3d cluster list "$NAME" >/dev/null 2>&1; then
   echo "Klaster $NAME już istnieje, pomijam tworzenie"

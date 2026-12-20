@@ -4,7 +4,7 @@ Klaster k3s (oraz, jako drugie wdrożenie, Talos Linux), w którym zespoły `tea
 
 ## Wymagania
 
-- Docker i [k3d](https://k3d.io) (k3s w Dockerze, domyślnie), albo [Multipass](https://multipass.run) (`make cluster-multipass`, około 7 GB RAM)
+- Docker; [k3d](https://k3d.io) (k3s w Dockerze, domyślnie) `make cluster` pobiera sam do `~/bin`, albo [Multipass](https://multipass.run) (`make cluster-multipass`, około 7 GB RAM)
 - dla Talosa: tylko Docker; `make cluster-talos` sam pobiera `talosctl` v1.11.6 do `~/bin`
 - `kubectl`, `helm`, `openssl`, `make`, `python3`
 
@@ -56,7 +56,7 @@ Testy używają impersonacji (`--as`, `--as-group`), więc certyfikaty nie są d
 
 ## Definition of Done
 
-Cele uporządkowane według priorytetu. Prowadzący wymaga 2–4 celów; projekt jest skończony, gdy każdy cel spełnia swoje kryteria i spełnione są warunki wspólne. Cele 1–3 odpowiadają tabeli celów w sprawozdaniu (`docs/szablon_sprawozdania/sprawozdanie.tex`), cel 4 to Talos.
+Cele uporządkowane według priorytetu. Prowadzący wymaga 2–4 celów; projekt jest skończony, gdy każdy cel spełnia swoje kryteria i spełnione są warunki wspólne. Cele odpowiadają tabeli celów w sprawozdaniu (`docs/szablon_sprawozdania/sprawozdanie.tex`).
 
 **Cel 1. Izolacja zespołów na k3s**
 - [x] `make cluster`, `make kyverno`: 3 węzły `Ready`, węzeł `team-b` z taintem `dedicated=team-b:NoSchedule`.
@@ -66,22 +66,23 @@ Cele uporządkowane według priorytetu. Prowadzący wymaga 2–4 celów; projekt
 
 **Cel 2. Granica odpowiedzialności zespół vs platforma**
 - [x] Testy `kubectl auth can-i`: `platform-admin` zarządza izolacją, ale nie czyta Secrets zespołów.
-- [ ] Macierz odpowiedzialności w sprawozdaniu, każdy wiersz poparty testem albo manifestem z `platform/`.
+- [x] Macierz odpowiedzialności w sprawozdaniu, każdy wiersz poparty testem albo manifestem z `platform/` (rozdz. 4.4).
 
 **Cel 3. Porównanie modeli podziału klastra**
 - [x] Model „dedykowane węzły" wdrożony i sprawdzony testem (pody `team-b` tylko na swoim węźle).
-- [ ] Zestawienie w sprawozdaniu: namespace na zespół, dedykowane węzły, vcluster. Dla każdego: co izoluje, czego nie, złożoność, koszt.
+- [x] Zestawienie w sprawozdaniu (rozdz. 6): namespace na zespół, dedykowane węzły, vcluster. Dla każdego: co izoluje, czego nie, złożoność, koszt.
 
 **Cel 4. Wdrożenie platformy na Talos Linux i porównanie z k3s**
 - [x] `make cluster-talos` stawia klaster Talos (control plane + 2 węzły, Calico, węzeł `team-b` z taintem) z repozytorium.
 - [x] Te same manifesty z `platform/` bez zmian i `make test-after` na Talosie: 0 FAIL.
-- [ ] Zestawienie k3s vs Talos w sprawozdaniu: dostęp do węzła (SSH/powłoka), konfiguracja i jej dryf, aktualizacje, domyślne zabezpieczenia (PSA, szyfrowanie Secrets, audit log).
+- [x] Zestawienie k3s vs Talos w sprawozdaniu (rozdz. 4.3 i 6): dostęp do węzła (SSH/powłoka), konfiguracja i jej dryf, aktualizacje, domyślne zabezpieczenia (PSA, szyfrowanie Secrets, audit log).
 
 **Warunki wspólne**
-- [ ] Od zera do zielonych testów da się dojść samymi komendami z README, na komputerze każdej osoby z zespołu.
-- [ ] Sprawozdanie ma treść we wszystkich rozdziałach i zawiera wyniki „przed" i „po".
-- [ ] Ograniczenia opisane: wspólne jądro, OIDC, chmura publiczna, ograniczenia środowiska testowego (Docker na WSL2).
-- [ ] Wszystko zacommitowane i wypchnięte na `main`.
+- [x] Od zera do zielonych testów da się dojść samymi komendami z README: sprawdzone na czystym klonie z GitHuba (2026-12-20, komputer Filipa; przed 15/12, po 27/0, `make users` działa).
+- [ ] To samo na komputerze Jakuba.
+- [x] Sprawozdanie ma treść we wszystkich rozdziałach i zawiera wyniki „przed" i „po".
+- [x] Ograniczenia opisane (rozdz. 7): wspólne jądro, OIDC, chmura publiczna, ograniczenia środowiska testowego (Docker na WSL2).
+- [x] Wszystko zacommitowane i wypchnięte na `main` (repozytorium publiczne).
 
 ## Plan wykonania
 
@@ -92,10 +93,10 @@ Stan na 2026-12-20, wieczór.
 | 1 | **Klaster.** `make cluster`, `make kyverno`: 3 węzły `Ready`, `k3d-k3s-multitenancy-agent-1` z taintem `dedicated=team-b:NoSchedule`. | zrobione (k3d); Multipass nieprzetestowany |
 | 2 | **Stan „przed".** `make naive`, `make test-before`. Samo RBAC nie wystarcza. | zrobione: 15 PASS / 12 FAIL |
 | 3 | **Zabezpieczenia.** `make secure`, `make test-after`. | zrobione: 27 PASS / 0 FAIL |
-| 4 | **Badanie podziałów.** Namespace vs dedykowane węzły (`team-b`); opcjonalnie vcluster i osobny klaster. Co każdy model chroni, a czego nie. | do zrobienia: węzły dedykowane są wdrożone, brak opisu i porównania |
+| 4 | **Badanie podziałów.** Namespace vs dedykowane węzły (`team-b`) vs vcluster. | zrobione: wdrożenie i test węzłów dedykowanych, porównanie w rozdz. 6 |
 | 5 | **Dowody.** `make evidence LABEL=<klaster>` → `results/dowody-<klaster>/`. | zrobione dla k3s i Talosa (lokalnie, `results/` jest poza gitem) |
-| 6 | **Sprawozdanie.** `docs/sprawozdanie.md`. | do zrobienia: sam szkielet |
-| 7 | **Talos** jako drugie wdrożenie platformy (cel 4). | `make cluster-talos`: 27 PASS / 0 FAIL; brakuje porównania z k3s w sprawozdaniu |
+| 6 | **Sprawozdanie.** `docs/szablon_sprawozdania/sprawozdanie.tex`. | zrobione: rozdziały 1–7 |
+| 7 | **Talos** jako drugie wdrożenie platformy (cel 4). | zrobione: `make cluster-talos` 27 PASS / 0 FAIL, porównanie z k3s w rozdz. 4.3 i 6 |
 
 ## Do sprawdzenia
 
@@ -103,10 +104,11 @@ Sprawdzone na k3d: reguła `add-team-b-toleration` działa, test DNS jest stabil
 
 Test sieciowy: przed utworzeniem podów testowych skrypt czeka, aż pody z poprzedniego przebiegu znikną (busybox ignoruje SIGTERM, więc bez tego nowy manifest trafiał do umierającego poda i testy sieci losowo padały). Po restarcie klastra trzeba odczekać około 2 minut na webhook Kyverno, inaczej odrzuca on wszystkie pody.
 
+Sprawdzone na czystym klonie: `make users` wydaje certyfikaty przez CSR API, a dostęp z nich działa zgodnie z RBAC (`kubectl --kubeconfig users/anna.kubeconfig auth whoami`).
+
 Jeszcze niesprawdzone:
 
 - czy etykiety Traefika w k3s pasują do `allow-from-ingress` (`kubectl get pods -n kube-system --show-labels`); test sieciowy tego nie obejmuje,
-- czy podpisywanie CSR działa w Waszej wersji k3s (`make users`),
 - czy działa wariant z Multipassem (`make cluster-multipass`).
 
 ## Talos: wyniki (2026-12-20)
